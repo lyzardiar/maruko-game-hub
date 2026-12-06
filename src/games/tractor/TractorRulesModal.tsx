@@ -32,9 +32,9 @@ export const TractorRulesModal: React.FC<TractorRulesModalProps> = ({ open, them
 
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-slate-700">
           <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 space-y-1.5">
-            <h3 className="font-black text-rose-600">第 1 步：轮流出牌排成小火车 🚂</h3>
+            <h3 className="font-black text-rose-600">第 1 步：选牌出击，排成竖排接龙 🚂</h3>
             <p className="text-sm leading-relaxed">
-              每位小伙伴平分一副纸牌。轮到你时，点一下大按钮，把最上面的一张牌放到桌面轨道的末尾。
+              <strong>三选一策略模式</strong>：亮出 3 张手牌，观察右侧接龙牌列，挑最划算的 1 张打出（也可以攒住大小王等牌多再通吃）；<strong>正常盲翻模式</strong>：直接翻出顶部第 1 张牌。
             </p>
           </div>
 

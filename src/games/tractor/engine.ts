@@ -3,6 +3,8 @@ import { CARD_THEMES, type Suit } from '../../themes/cardThemes';
 
 export type GameMode = 'ai' | 'local2p';
 export type RulePreset = 'quick' | 'classic';
+export type PlayStyle = 'normal' | 'pick3';
+export type AiDifficulty = 'easy' | 'normal' | 'smart';
 
 export interface PlayingCardData {
   id: string;
@@ -35,9 +37,18 @@ export interface PendingCollect {
   matchedRankLabel: string;
 }
 
+export interface CardHaulPreview {
+  canCollect: boolean;
+  count: number;
+  matchStartIndex: number;
+  reason: 'match' | 'joker' | null;
+}
+
 export interface TractorConfig {
   theme: CardThemeId;
   mode: GameMode;
+  playStyle: PlayStyle;
+  aiDifficulty: AiDifficulty;
   playerCount: 2 | 3 | 4;
   deckCount: number; // 1 ~ 4 boxes of cards, default 2
   rulePreset: RulePreset;
@@ -141,9 +152,125 @@ export function getQuickTargetCards(
   const cardsPerDeck = includeJokers ? 54 : 52;
   const totalCards = cardsPerDeck * clampDeckCount(deckCount);
   const startingPerPlayer = Math.floor(totalCards / playerCount);
-  // Win early when a player grows their hand by ~70% above starting hand
   const ratio = playerCount === 2 ? 0.68 : playerCount === 3 ? 0.52 : 0.44;
   return Math.max(startingPerPlayer + 8, Math.round(totalCards * ratio));
+}
+
+export function getVisibleChoices(player: TractorPlayer, playStyle: PlayStyle): PlayingCardData[] {
+  if (playStyle === 'pick3') {
+    return player.hand.slice(0, 3);
+  }
+  return player.hand.slice(0, 1);
+}
+
+/**
+ * Predicts whether playing `card` onto `track` will trigger a collect and how many cards it wins.
+ */
+export function previewCardHaul(track: PlayingCardData[], card: PlayingCardData): CardHaulPreview {
+  if (card.isJoker) {
+    if (track.length >= 1) {
+      return {
+        canCollect: true,
+        count: track.length + 1,
+        matchStartIndex: 0,
+        reason: 'joker',
+      };
+    }
+    return { canCollect: false, count: 0, matchStartIndex: -1, reason: null };
+  }
+
+  for (let i = 0; i < track.length; i += 1) {
+    if (!track[i].isJoker && track[i].rank === card.rank) {
+      return {
+        canCollect: true,
+        count: track.length - i + 1,
+        matchStartIndex: i,
+        reason: 'match',
+      };
+    }
+  }
+
+  return { canCollect: false, count: 0, matchStartIndex: -1, reason: null };
+}
+
+/**
+ * Selects which card index (0..2) an AI player will play based on playStyle & aiDifficulty.
+ */
+export function chooseAiCardIndex(
+  state: TractorState,
+  rng: () => number = Math.random
+): number {
+  const player = state.players[state.currentPlayerIndex];
+  if (!player || player.hand.length <= 1 || state.config.playStyle === 'normal') {
+    return 0;
+  }
+
+  const choices = getVisibleChoices(player, state.config.playStyle);
+  const evaluated = choices.map((card, index) => ({
+    index,
+    card,
+    preview: previewCardHaul(state.track, card),
+  }));
+
+  const difficulty = state.config.aiDifficulty;
+
+  // Easy AI ("小迷糊"): plays randomly ~65% of the time and misses optimal hauls so kids win often!
+  if (difficulty === 'easy') {
+    if (rng() < 0.65) {
+      return Math.floor(rng() * choices.length);
+    }
+    const matching = evaluated.filter((e) => e.preview.canCollect);
+    if (matching.length > 0) {
+      return matching[Math.floor(rng() * matching.length)].index;
+    }
+    return Math.floor(rng() * choices.length);
+  }
+
+  // Normal AI ("机灵鬼"): notices matches ~80% of the time, holds Joker until >= 4 cards on board.
+  if (difficulty === 'normal') {
+    const goodMatches = evaluated.filter(
+      (e) =>
+        e.preview.canCollect &&
+        (e.preview.reason === 'match' || (e.preview.reason === 'joker' && state.track.length >= 4))
+    );
+    if (goodMatches.length > 0 && rng() < 0.8) {
+      // Pick randomly among good matches (not always optimal)
+      return goodMatches[Math.floor(rng() * goodMatches.length)].index;
+    }
+    const nonJokers = evaluated.filter((e) => !e.card.isJoker);
+    if (nonJokers.length > 0) {
+      return nonJokers[Math.floor(rng() * nonJokers.length)].index;
+    }
+    return 0;
+  }
+
+  // Smart AI ("小大师"): always takes the highest-yield match; saves Jokers for >= 6 cards (or emergency)!
+  const regularMatches = evaluated
+    .filter((e) => e.preview.canCollect && e.preview.reason === 'match')
+    .sort((a, b) => b.preview.count - a.preview.count);
+
+  const jokerMatches = evaluated.filter(
+    (e) => e.preview.canCollect && e.preview.reason === 'joker'
+  );
+
+  // Use Joker if board has >= 6 cards (huge sweep) or if AI is low on cards (<= 4) to survive
+  if (jokerMatches.length > 0 && (state.track.length >= 6 || player.hand.length <= 4)) {
+    const bestNormalCount = regularMatches[0]?.preview.count ?? 0;
+    if (jokerMatches[0].preview.count > bestNormalCount) {
+      return jokerMatches[0].index;
+    }
+  }
+
+  if (regularMatches.length > 0) {
+    return regularMatches[0].index;
+  }
+
+  // No match available: keep Jokers in hand and play a regular card
+  const nonJokers = evaluated.filter((e) => !e.card.isJoker);
+  if (nonJokers.length > 0) {
+    return nonJokers[0].index;
+  }
+  return 0;
 }
 
 export function createInitialGameState(
@@ -203,6 +330,7 @@ export function createInitialGameState(
 
   const isQuick = config.rulePreset === 'quick';
   const maxTurns = isQuick ? 60 + safeDeckCount * 15 : 400 + safeDeckCount * 150;
+  const styleLabel = config.playStyle === 'pick3' ? '三选一策略' : '正常盲翻';
 
   return {
     config: { ...config, playerCount: effectivePlayerCount, deckCount: safeDeckCount },
@@ -217,7 +345,7 @@ export function createInitialGameState(
     phase: 'playing',
     pendingCollect: null,
     lastPlayedById: null,
-    lastEventMessage: `已发 ${safeDeckCount} 盒牌（共 ${deck.length} 张）！轮到 ${players[0].name} 先出牌`,
+    lastEventMessage: `${styleLabel} · ${safeDeckCount} 盒牌就绪！轮到 ${players[0].name} 先出牌`,
     winnerId: null,
     winReason: null,
   };
@@ -308,8 +436,9 @@ function evaluateGameEnd(state: TractorState): TractorState {
   };
 }
 
-export function playTopCard(
+export function playCardAt(
   state: TractorState,
+  cardIndex = 0,
   rng: () => number = Math.random
 ): TractorState {
   if (state.phase !== 'playing') return state;
@@ -319,7 +448,14 @@ export function playTopCard(
     return evaluateGameEnd(state);
   }
 
-  const [playedCard, ...remainingHand] = currentPlayer.hand;
+  const maxAllowed = state.config.playStyle === 'pick3' ? Math.min(2, currentPlayer.hand.length - 1) : 0;
+  const safeIndex = Math.max(0, Math.min(maxAllowed, cardIndex));
+  const playedCard = currentPlayer.hand[safeIndex];
+  const remainingHand = [
+    ...currentPlayer.hand.slice(0, safeIndex),
+    ...currentPlayer.hand.slice(safeIndex + 1),
+  ];
+
   const newTrack = [...state.track, playedCard];
   const nextTurnCount = state.turnCount + 1;
 
@@ -402,6 +538,13 @@ export function playTopCard(
   };
 
   return evaluateGameEnd(intermediate);
+}
+
+export function playTopCard(
+  state: TractorState,
+  rng: () => number = Math.random
+): TractorState {
+  return playCardAt(state, 0, rng);
 }
 
 export function resolveCollect(
