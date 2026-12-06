@@ -6,6 +6,7 @@ export type RulePreset = 'quick' | 'classic';
 
 export interface PlayingCardData {
   id: string;
+  deckIndex: number;
   suit?: Suit;
   /** 1=A, 2..10, 11=J, 12=Q, 13=K, 14=Small Joker, 15=Big Joker */
   rank: number;
@@ -38,6 +39,7 @@ export interface TractorConfig {
   theme: CardThemeId;
   mode: GameMode;
   playerCount: 2 | 3 | 4;
+  deckCount: number; // 1 ~ 4 boxes of cards, default 2
   rulePreset: RulePreset;
   includeJokers: boolean;
   playerName: string;
@@ -77,34 +79,47 @@ const RANKS: Array<{ rank: number; label: string }> = [
   { rank: 13, label: 'K' },
 ];
 
-export function createDeck(includeJokers: boolean): PlayingCardData[] {
+export const MIN_DECK_COUNT = 1;
+export const MAX_DECK_COUNT = 4;
+
+export function clampDeckCount(count: number): number {
+  return Math.max(MIN_DECK_COUNT, Math.min(MAX_DECK_COUNT, Math.round(count)));
+}
+
+export function createDeck(includeJokers: boolean, deckCount = 1): PlayingCardData[] {
+  const safeDecks = clampDeckCount(deckCount);
   const deck: PlayingCardData[] = [];
-  for (const suit of SUITS) {
-    for (const r of RANKS) {
+  for (let d = 1; d <= safeDecks; d += 1) {
+    for (const suit of SUITS) {
+      for (const r of RANKS) {
+        deck.push({
+          id: `d${d}-${suit}-${r.rank}`,
+          deckIndex: d,
+          suit,
+          rank: r.rank,
+          rankLabel: r.label,
+          isJoker: false,
+        });
+      }
+    }
+    if (includeJokers) {
       deck.push({
-        id: `${suit}-${r.rank}`,
-        suit,
-        rank: r.rank,
-        rankLabel: r.label,
-        isJoker: false,
+        id: `d${d}-joker-small`,
+        deckIndex: d,
+        rank: 14,
+        rankLabel: '小王',
+        isJoker: true,
+        jokerKind: 'small',
+      });
+      deck.push({
+        id: `d${d}-joker-big`,
+        deckIndex: d,
+        rank: 15,
+        rankLabel: '大王',
+        isJoker: true,
+        jokerKind: 'big',
       });
     }
-  }
-  if (includeJokers) {
-    deck.push({
-      id: 'joker-small',
-      rank: 14,
-      rankLabel: '小王',
-      isJoker: true,
-      jokerKind: 'small',
-    });
-    deck.push({
-      id: 'joker-big',
-      rank: 15,
-      rankLabel: '大王',
-      isJoker: true,
-      jokerKind: 'big',
-    });
   }
   return deck;
 }
@@ -118,10 +133,17 @@ export function shuffleDeck<T>(items: T[], rng: () => number = Math.random): T[]
   return copy;
 }
 
-export function getQuickTargetCards(playerCount: 2 | 3 | 4): number {
-  if (playerCount === 2) return 36;
-  if (playerCount === 3) return 30;
-  return 26;
+export function getQuickTargetCards(
+  playerCount: 2 | 3 | 4,
+  deckCount: number,
+  includeJokers: boolean
+): number {
+  const cardsPerDeck = includeJokers ? 54 : 52;
+  const totalCards = cardsPerDeck * clampDeckCount(deckCount);
+  const startingPerPlayer = Math.floor(totalCards / playerCount);
+  // Win early when a player grows their hand by ~70% above starting hand
+  const ratio = playerCount === 2 ? 0.68 : playerCount === 3 ? 0.52 : 0.44;
+  return Math.max(startingPerPlayer + 8, Math.round(totalCards * ratio));
 }
 
 export function createInitialGameState(
@@ -129,6 +151,7 @@ export function createInitialGameState(
   rng: () => number = Math.random
 ): TractorState {
   const effectivePlayerCount: 2 | 3 | 4 = config.mode === 'local2p' ? 2 : config.playerCount;
+  const safeDeckCount = clampDeckCount(config.deckCount || 2);
   const themeCfg = CARD_THEMES[config.theme];
 
   const players: TractorPlayer[] = [];
@@ -173,25 +196,28 @@ export function createInitialGameState(
     }
   }
 
-  const deck = shuffleDeck(createDeck(config.includeJokers), rng);
+  const deck = shuffleDeck(createDeck(config.includeJokers, safeDeckCount), rng);
   deck.forEach((card, index) => {
     players[index % players.length].hand.push(card);
   });
 
   const isQuick = config.rulePreset === 'quick';
+  const maxTurns = isQuick ? 60 + safeDeckCount * 15 : 400 + safeDeckCount * 150;
 
   return {
-    config: { ...config, playerCount: effectivePlayerCount },
+    config: { ...config, playerCount: effectivePlayerCount, deckCount: safeDeckCount },
     players,
     track: [],
     currentPlayerIndex: 0,
     turnCount: 0,
-    maxTurns: isQuick ? 60 : 400,
-    targetCardsToWin: isQuick ? getQuickTargetCards(effectivePlayerCount) : null,
+    maxTurns,
+    targetCardsToWin: isQuick
+      ? getQuickTargetCards(effectivePlayerCount, safeDeckCount, config.includeJokers)
+      : null,
     phase: 'playing',
     pendingCollect: null,
     lastPlayedById: null,
-    lastEventMessage: `游戏开始！轮到 ${players[0].name} 先出牌`,
+    lastEventMessage: `已发 ${safeDeckCount} 盒牌（共 ${deck.length} 张）！轮到 ${players[0].name} 先出牌`,
     winnerId: null,
     winReason: null,
   };
@@ -216,7 +242,6 @@ function pickLeader(players: TractorPlayer[]): TractorPlayer {
 }
 
 function evaluateGameEnd(state: TractorState): TractorState {
-  // Mark players with 0 cards as eliminated
   const updatedPlayers = state.players.map((p) => ({
     ...p,
     eliminated: p.hand.length === 0,
@@ -224,7 +249,6 @@ function evaluateGameEnd(state: TractorState): TractorState {
 
   const alivePlayers = updatedPlayers.filter((p) => !p.eliminated);
 
-  // 1. Target card count reached in Quick Mode
   if (state.targetCardsToWin !== null) {
     const targetWinner = updatedPlayers.find((p) => p.hand.length >= state.targetCardsToWin!);
     if (targetWinner) {
@@ -239,7 +263,6 @@ function evaluateGameEnd(state: TractorState): TractorState {
     }
   }
 
-  // 2. Last player standing
   if (alivePlayers.length === 1) {
     const champ = alivePlayers[0];
     return {
@@ -252,7 +275,6 @@ function evaluateGameEnd(state: TractorState): TractorState {
     };
   }
 
-  // 3. Safety fallback if 0 alive
   if (alivePlayers.length === 0) {
     const champ = pickLeader(updatedPlayers);
     return {
@@ -265,7 +287,6 @@ function evaluateGameEnd(state: TractorState): TractorState {
     };
   }
 
-  // 4. Max turns reached
   if (state.turnCount >= state.maxTurns) {
     const champ = pickLeader(updatedPlayers);
     return {
@@ -335,7 +356,7 @@ export function playTopCard(
         reason: 'joker',
         matchedRankLabel: playedCard.rankLabel,
       },
-      lastEventMessage: `✨ ${currentPlayer.name} 打出${playedCard.rankLabel}！准备收走全部 ${newTrack.length} 张牌！`,
+      lastEventMessage: `✨ ${currentPlayer.name} 打出${playedCard.rankLabel}！收走全部 ${newTrack.length} 张牌！`,
     };
   }
 
@@ -366,11 +387,10 @@ export function playTopCard(
         reason: 'match',
         matchedRankLabel: playedCard.rankLabel,
       },
-      lastEventMessage: `🚂 匹配到两张「${playedCard.rankLabel}」！${currentPlayer.name} 收走 ${count} 张牌！`,
+      lastEventMessage: `🚂 ${currentPlayer.name} 匹配到「${playedCard.rankLabel}」，收走 ${count} 张牌！`,
     };
   }
 
-  // No match — advance turn
   const intermediate: TractorState = {
     ...state,
     players: playersAfterPlay,
@@ -400,7 +420,7 @@ export function resolveCollect(
   const updatedPlayers = state.players.map((p) => {
     if (p.id !== playerId) return p;
 
-    let collectLine = `太棒了！收走 ${collectedCards.length} 张牌！`;
+    let collectLine = `收走了 ${collectedCards.length} 张牌！`;
     if (p.isAi) {
       const char = themeCfg.aiCharacters.find((c) => c.name === p.name);
       if (char && char.collectLines.length > 0) {

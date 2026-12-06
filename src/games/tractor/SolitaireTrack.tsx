@@ -7,17 +7,16 @@ interface SolitaireTrackProps {
   track: PlayingCardData[];
   theme: CardThemeId;
   pendingCollect: PendingCollect | null;
-  collectStage: 'idle' | 'highlight' | 'sweeping';
-  sweepTarget: 'bottom' | 'top' | null;
+  collectStage: 'idle' | 'highlight' | 'flying';
   impactKey: number;
+  registerCardEl: (cardId: string, el: HTMLDivElement | null) => void;
+  nextSlotRef: React.RefObject<HTMLDivElement | null>;
 }
 
-function useCardsPerRow(): number {
+function useCardsPerColumn(): number {
   const getCount = () => {
-    if (typeof window === 'undefined') return 8;
-    if (window.innerWidth < 480) return 5;
-    if (window.innerWidth < 680) return 6;
-    if (window.innerWidth < 960) return 8;
+    if (typeof window === 'undefined') return 9;
+    if (window.innerHeight < 700 || window.innerWidth < 520) return 7;
     return 9;
   };
 
@@ -32,156 +31,155 @@ function useCardsPerRow(): number {
   return count;
 }
 
+/**
+ * FreeCell-style vertical overlapping cascade columns ("空当接龙"竖排叠加).
+ * Each earlier card exposes its crisp top strip (rank + suit + order badge),
+ * and when a column reaches max height, a new vertical cascade column starts right beside it!
+ */
 export const SolitaireTrack: React.FC<SolitaireTrackProps> = ({
   track,
   theme,
   pendingCollect,
   collectStage,
-  sweepTarget,
   impactKey,
+  registerCardEl,
+  nextSlotRef,
 }) => {
-  const basePerRow = useCardsPerRow();
-  const perRow = track.length > basePerRow * 2 ? basePerRow + 1 : basePerRow;
-  const cardSize: 'xs' | 'sm' = track.length > basePerRow * 2 ? 'xs' : 'sm';
+  const maxPerColumn = useCardsPerColumn();
+  const useCompact = track.length > maxPerColumn * 3;
+  const cardSize: 'sm' | 'md' = useCompact ? 'sm' : 'md';
+  // Exposed vertical top strip height per overlapped card (px)
+  // md card height is ~136px-144px; overlapping by -104px leaves ~36px crisp header visible!
+  const overlapClass = useCompact ? '-mt-[84px] sm:-mt-[96px]' : '-mt-[98px] sm:-mt-[106px]';
 
   if (track.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center py-8 text-white/85 gap-2.5 text-center">
-        <div className="w-16 h-16 rounded-3xl bg-white/15 border-2 border-dashed border-white/40 flex items-center justify-center text-4xl animate-float-slow">
-          🚂
+      <div
+        ref={nextSlotRef}
+        className="flex-1 flex flex-col items-center justify-center py-10 text-white/90 gap-3 text-center"
+      >
+        <div className="w-24 h-34 rounded-2xl bg-white/10 border-2 border-dashed border-amber-200/60 flex flex-col items-center justify-center gap-1 animate-float-slow">
+          <span className="text-3xl">🚂</span>
+          <span className="text-[11px] font-black text-amber-100">第 1 张牌位</span>
         </div>
         <p className="text-sm sm:text-base font-black tracking-wide">
-          蛇形接龙轨道已铺好！打出第一张牌开启小火车吧
+          空当接龙竖排轨道已就绪！点击出牌开始第一列
         </p>
         <p className="text-xs text-white/75">
-          所有前牌都会按顺序展开在桌面上，不用翻页，一眼看清有没有相同数字！
+          每张牌都会竖向叠加展开，露出顶部点数与花色，所有前牌一眼看清！
         </p>
       </div>
     );
   }
 
-  // Split track into serpentine rows
-  const rows: Array<{
-    rowIndex: number;
-    reversed: boolean;
-    items: Array<{ card: PlayingCardData; globalIndex: number; colStart: number }>;
+  // Split cards into FreeCell vertical cascade columns
+  const columns: Array<{
+    colIndex: number;
+    items: Array<{ card: PlayingCardData; globalIndex: number }>;
   }> = [];
 
-  for (let start = 0; start < track.length; start += perRow) {
-    const rowIndex = Math.floor(start / perRow);
-    const reversed = rowIndex % 2 === 1;
-    const slice = track.slice(start, start + perRow).map((card, offset) => ({
+  for (let start = 0; start < track.length; start += maxPerColumn) {
+    const colIndex = Math.floor(start / maxPerColumn);
+    const slice = track.slice(start, start + maxPerColumn).map((card, offset) => ({
       card,
       globalIndex: start + offset,
-      // Even rows: 1 -> perRow (L to R); Odd rows: perRow -> 1 (R to L)
-      colStart: reversed ? perRow - offset : offset + 1,
     }));
-    rows.push({ rowIndex, reversed, items: slice });
+    columns.push({ colIndex, items: slice });
   }
 
   const newestIndex = track.length - 1;
 
   return (
-    <div className="relative flex flex-col gap-3.5 sm:gap-4 py-2 px-1">
-      {rows.map((row) => {
-        const hasNextRow = row.rowIndex < rows.length - 1;
+    <div className="flex items-start justify-center flex-wrap gap-3 sm:gap-5 py-2 px-1">
+      {columns.map((col, idx) => {
+        const isLastCol = idx === columns.length - 1;
+        const hasNextCol = idx < columns.length - 1;
 
         return (
-          <div key={row.rowIndex} className="relative">
-            {/* Subtle glowing rail track behind the row */}
-            <div
-              className="pointer-events-none absolute left-3 right-3 top-1/2 -translate-y-1/2 h-2.5 rounded-full bg-white/12 border border-amber-200/25"
-              aria-hidden="true"
-            />
+          <React.Fragment key={col.colIndex}>
+            <div className="flex flex-col items-center">
+              {/* Column Header Pill */}
+              <div className="mb-1.5 px-2.5 py-0.5 rounded-full bg-black/25 border border-white/15 text-[10px] font-black text-amber-100">
+                第 {col.colIndex + 1} 列（#{col.items[0].globalIndex + 1}~#
+                {col.items[col.items.length - 1].globalIndex + 1}）
+              </div>
 
-            <div
-              className="relative z-10 grid gap-x-1.5 sm:gap-x-2.5 items-center justify-items-center"
-              style={{ gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }}
-            >
-              {row.items.map(({ card, globalIndex, colStart }, localIdx) => {
-                const isNewest = globalIndex === newestIndex;
-                const isInCollectRange =
-                  pendingCollect !== null && globalIndex >= pendingCollect.matchStartIndex;
-                const isMatchHead =
-                  pendingCollect !== null && globalIndex === pendingCollect.matchStartIndex;
-                const isMatchTail = pendingCollect !== null && globalIndex === newestIndex;
+              {/* FreeCell Vertical Overlapping Stack */}
+              <div className="relative flex flex-col items-center">
+                {col.items.map(({ card, globalIndex }, rowIdx) => {
+                  const isNewest = globalIndex === newestIndex;
+                  const isInCollectRange =
+                    pendingCollect !== null && globalIndex >= pendingCollect.matchStartIndex;
+                  const isMatchHead =
+                    pendingCollect !== null && globalIndex === pendingCollect.matchStartIndex;
+                  const isMatchTail = pendingCollect !== null && globalIndex === newestIndex;
 
-                const highlighted = isInCollectRange && collectStage === 'highlight';
-                const sweepDirection =
-                  isInCollectRange && collectStage === 'sweeping' ? sweepTarget : null;
+                  const highlighted = isInCollectRange && collectStage === 'highlight';
+                  // Hide source card once its real flying clone has launched toward the winner!
+                  const isFlyingOut = isInCollectRange && collectStage === 'flying';
 
-                const hasNextInSameRow = localIdx < row.items.length - 1;
-                const isRowTurnEnd = hasNextRow && localIdx === row.items.length - 1;
+                  return (
+                    <div
+                      key={card.id}
+                      ref={(el) => {
+                        registerCardEl(card.id, el);
+                        if (isNewest && isLastCol) {
+                          (nextSlotRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+                        }
+                      }}
+                      style={{ zIndex: rowIdx + 1 + (highlighted ? 20 : 0) }}
+                      className={`relative ${rowIdx === 0 ? '' : overlapClass} ${
+                        highlighted ? 'translate-x-1.5 transition-transform duration-300' : 'transition-transform duration-200'
+                      }`}
+                    >
+                      {/* Landing shockwave ring on newest card */}
+                      {isNewest && collectStage === 'idle' && (
+                        <span
+                          key={`ring-${impactKey}`}
+                          className="animate-impact-ring pointer-events-none absolute inset-0 rounded-2xl border-4 border-amber-300 z-0"
+                        />
+                      )}
 
-                return (
-                  <div
-                    key={card.id}
-                    style={{ gridColumnStart: colStart, gridRowStart: 1 }}
-                    className="relative flex items-center justify-center"
-                  >
-                    {/* Landing shockwave ring on newest card */}
-                    {isNewest && collectStage === 'idle' && (
-                      <span
-                        key={`ring-${impactKey}`}
-                        className="animate-impact-ring pointer-events-none absolute inset-0 rounded-2xl border-4 border-amber-300 z-0"
+                      {/* Match head / tail badges */}
+                      {highlighted && isMatchHead && (
+                        <span className="animate-stamp-pop absolute -top-3.5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 text-[10px] font-black shadow-md border border-white">
+                          ⭐匹配起点
+                        </span>
+                      )}
+                      {highlighted && isMatchTail && (
+                        <span className="animate-stamp-pop absolute -bottom-3 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2.5 py-0.5 rounded-full bg-gradient-to-r from-rose-500 to-amber-400 text-white text-[10px] font-black shadow-md border border-white">
+                          {pendingCollect.reason === 'joker' ? '✨王牌通吃' : '🎯命中收牌！'}
+                        </span>
+                      )}
+
+                      <PlayingCard
+                        card={card}
+                        theme={theme}
+                        size={cardSize}
+                        orderNumber={globalIndex + 1}
+                        highlighted={highlighted}
+                        isNewest={isNewest && collectStage === 'idle'}
+                        invisible={isFlyingOut}
                       />
-                    )}
-
-                    {/* Match start / end badges */}
-                    {highlighted && (isMatchHead || isMatchTail) && (
-                      <span className="animate-stamp-pop absolute -top-4 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 text-[10px] font-black shadow-md border border-white">
-                        {pendingCollect.reason === 'joker' && isMatchTail
-                          ? '✨王牌'
-                          : isMatchHead
-                            ? '⭐起点'
-                            : '🎯命中！'}
-                      </span>
-                    )}
-
-                    <PlayingCard
-                      card={card}
-                      theme={theme}
-                      size={cardSize}
-                      orderNumber={globalIndex + 1}
-                      highlighted={highlighted}
-                      isNewest={isNewest && collectStage === 'idle'}
-                      sweepDirection={sweepDirection}
-                    />
-
-                    {/* Horizontal direction arrow to next card */}
-                    {hasNextInSameRow && (
-                      <span
-                        aria-hidden="true"
-                        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 ${
-                          row.reversed ? '-left-2.5 sm:-left-3' : '-right-2.5 sm:-right-3'
-                        } z-20 text-xs sm:text-sm font-black drop-shadow-xs ${
-                          isInCollectRange && collectStage !== 'idle'
-                            ? 'text-yellow-300 scale-125'
-                            : 'text-white/75'
-                        }`}
-                      >
-                        {row.reversed ? '◀' : '▶'}
-                      </span>
-                    )}
-
-                    {/* Downward snake turn arrow directly below the row-end card */}
-                    {isRowTurnEnd && (
-                      <span
-                        aria-hidden="true"
-                        className={`pointer-events-none absolute -bottom-4 left-1/2 -translate-x-1/2 z-20 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-black shadow-sm ${
-                          isInCollectRange && collectStage !== 'idle'
-                            ? 'bg-yellow-300 text-slate-950 scale-115'
-                            : 'bg-amber-300/90 text-slate-950'
-                        }`}
-                      >
-                        ▼
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+
+            {/* Connector badge between adjacent FreeCell columns */}
+            {hasNextCol && (
+              <div
+                className="self-center flex flex-col items-center gap-1 text-amber-200/80 select-none"
+                aria-hidden="true"
+              >
+                <span className="w-7 h-7 rounded-full bg-black/25 border border-amber-200/40 flex items-center justify-center text-sm font-black">
+                  ➜
+                </span>
+                <span className="text-[10px] font-bold">接下柱</span>
+              </div>
+            )}
+          </React.Fragment>
         );
       })}
     </div>

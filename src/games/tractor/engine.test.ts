@@ -12,16 +12,22 @@ import {
 const baseConfig: TractorConfig = {
   theme: 'sakura',
   mode: 'ai',
-  playerCount: 2,
+  playerCount: 4,
+  deckCount: 2,
   rulePreset: 'quick',
   includeJokers: false,
   playerName: '小丸子',
 };
 
-function makeCard(rank: number, suit: 'spades' | 'hearts' | 'clubs' | 'diamonds' = 'hearts', suffix = ''): PlayingCardData {
+function makeCard(
+  rank: number,
+  suit: 'spades' | 'hearts' | 'clubs' | 'diamonds' = 'hearts',
+  deckIndex = 1
+): PlayingCardData {
   const labels: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
   return {
-    id: `${suit}-${rank}${suffix}`,
+    id: `d${deckIndex}-${suit}-${rank}`,
+    deckIndex,
     suit,
     rank,
     rankLabel: labels[rank] ?? String(rank),
@@ -29,9 +35,10 @@ function makeCard(rank: number, suit: 'spades' | 'hearts' | 'clubs' | 'diamonds'
   };
 }
 
-function makeJoker(kind: 'small' | 'big'): PlayingCardData {
+function makeJoker(kind: 'small' | 'big', deckIndex = 1): PlayingCardData {
   return {
-    id: `joker-${kind}`,
+    id: `d${deckIndex}-joker-${kind}`,
+    deckIndex,
     rank: kind === 'small' ? 14 : 15,
     rankLabel: kind === 'small' ? '小王' : '大王',
     isJoker: true,
@@ -40,24 +47,32 @@ function makeJoker(kind: 'small' | 'big'): PlayingCardData {
 }
 
 describe('Tractor Card Game Engine', () => {
-  it('creates a 52-card standard deck and a 54-card joker deck', () => {
-    expect(createDeck(false)).toHaveLength(52);
-    expect(createDeck(true)).toHaveLength(54);
+  it('creates multi-deck packs with globally unique card IDs', () => {
+    expect(createDeck(false, 1)).toHaveLength(52);
+    expect(createDeck(true, 1)).toHaveLength(54);
+
+    const twoDecks = createDeck(false, 2);
+    expect(twoDecks).toHaveLength(104);
+    expect(new Set(twoDecks.map((c) => c.id)).size).toBe(104);
+
+    const twoJokerDecks = createDeck(true, 2);
+    expect(twoJokerDecks).toHaveLength(108);
+    expect(new Set(twoJokerDecks.map((c) => c.id)).size).toBe(108);
   });
 
-  it('deals cards evenly among 2, 3, and 4 players', () => {
-    const s2 = createInitialGameState({ ...baseConfig, playerCount: 2 }, () => 0.5);
+  it('deals 2 decks evenly among 4 default players (26 cards each)', () => {
+    const s4 = createInitialGameState({ ...baseConfig, playerCount: 4, deckCount: 2 }, () => 0.5);
+    expect(s4.players).toHaveLength(4);
+    expect(s4.players.every((p) => p.hand.length === 26)).toBe(true);
+
+    const s2 = createInitialGameState({ ...baseConfig, playerCount: 2, deckCount: 1 }, () => 0.5);
     expect(s2.players).toHaveLength(2);
     expect(s2.players[0].hand).toHaveLength(26);
     expect(s2.players[1].hand).toHaveLength(26);
-
-    const s4 = createInitialGameState({ ...baseConfig, playerCount: 4 }, () => 0.5);
-    expect(s4.players).toHaveLength(4);
-    expect(s4.players.every((p) => p.hand.length === 13)).toBe(true);
   });
 
   it('collects matching rank card and all cards between them', () => {
-    const initial = createInitialGameState(baseConfig, () => 0.2);
+    const initial = createInitialGameState({ ...baseConfig, playerCount: 2, deckCount: 1 }, () => 0.2);
     const customState: TractorState = {
       ...initial,
       targetCardsToWin: null,
@@ -74,22 +89,25 @@ describe('Tractor Card Game Engine', () => {
     expect(afterPlay.pendingCollect).toEqual({
       playerId: 'p1',
       matchStartIndex: 1,
-      collectedCount: 3, // 7♥, 9♣, 7♦
+      collectedCount: 3,
       reason: 'match',
       matchedRankLabel: '7',
     });
 
     const afterResolve = resolveCollect(afterPlay, () => 0.1);
     expect(afterResolve.phase).toBe('playing');
-    expect(afterResolve.track).toHaveLength(1); // Only 3♠ remains
+    expect(afterResolve.track).toHaveLength(1);
     expect(afterResolve.track[0].rank).toBe(3);
-    expect(afterResolve.players[0].hand).toHaveLength(4); // 1 remaining + 3 collected
+    expect(afterResolve.players[0].hand).toHaveLength(4);
     expect(afterResolve.players[0].maxSingleHaul).toBe(3);
     expect(afterResolve.currentPlayerIndex).toBe(1);
   });
 
   it('allows Joker to sweep the entire non-empty track', () => {
-    const initial = createInitialGameState({ ...baseConfig, includeJokers: true }, () => 0.3);
+    const initial = createInitialGameState(
+      { ...baseConfig, playerCount: 2, deckCount: 1, includeJokers: true },
+      () => 0.3
+    );
     const customState: TractorState = {
       ...initial,
       targetCardsToWin: null,
@@ -112,7 +130,7 @@ describe('Tractor Card Game Engine', () => {
   });
 
   it('ends the game when only one player has cards left', () => {
-    const initial = createInitialGameState(baseConfig, () => 0.4);
+    const initial = createInitialGameState({ ...baseConfig, playerCount: 2, deckCount: 1 }, () => 0.4);
     const customState: TractorState = {
       ...initial,
       targetCardsToWin: null,
@@ -130,7 +148,7 @@ describe('Tractor Card Game Engine', () => {
   });
 
   it('ends the game early in quick mode when a player reaches targetCardsToWin', () => {
-    const initial = createInitialGameState(baseConfig, () => 0.4);
+    const initial = createInitialGameState({ ...baseConfig, playerCount: 2, deckCount: 1 }, () => 0.4);
     const customState: TractorState = {
       ...initial,
       targetCardsToWin: 5,
@@ -147,7 +165,6 @@ describe('Tractor Card Game Engine', () => {
 
     const afterPlay = playTopCard(customState);
     const afterResolve = resolveCollect(afterPlay);
-    // 2 remaining + 3 collected = 5 >= targetCardsToWin(5)
     expect(afterResolve.phase).toBe('finished');
     expect(afterResolve.winnerId).toBe('p1');
   });

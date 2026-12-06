@@ -47,25 +47,25 @@ export const TractorRulesModal: React.FC<TractorRulesModalProps> = ({ open, them
               <PlayingCard
                 size="sm"
                 theme={theme}
-                card={{ id: 'demo-1', suit: 'clubs', rank: 3, rankLabel: '3', isJoker: false }}
+                card={{ id: 'demo-1', deckIndex: 1, suit: 'clubs', rank: 3, rankLabel: '3', isJoker: false }}
               />
               <PlayingCard
                 size="sm"
                 theme={theme}
                 highlighted
-                card={{ id: 'demo-2', suit: 'hearts', rank: 7, rankLabel: '7', isJoker: false }}
+                card={{ id: 'demo-2', deckIndex: 1, suit: 'hearts', rank: 7, rankLabel: '7', isJoker: false }}
               />
               <PlayingCard
                 size="sm"
                 theme={theme}
                 highlighted
-                card={{ id: 'demo-3', suit: 'spades', rank: 12, rankLabel: 'Q', isJoker: false }}
+                card={{ id: 'demo-3', deckIndex: 1, suit: 'spades', rank: 12, rankLabel: 'Q', isJoker: false }}
               />
               <PlayingCard
                 size="sm"
                 theme={theme}
                 highlighted
-                card={{ id: 'demo-4', suit: 'diamonds', rank: 7, rankLabel: '7', isJoker: false }}
+                card={{ id: 'demo-4', deckIndex: 1, suit: 'diamonds', rank: 7, rankLabel: '7', isJoker: false }}
               />
             </div>
             <p className="text-xs text-center font-bold text-amber-800">

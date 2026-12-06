@@ -17,10 +17,10 @@ import {
   createInitialGameState,
   playTopCard,
   resolveCollect,
-  type PlayingCardData,
   type TractorConfig,
   type TractorState,
 } from './engine';
+import { FlyingCardLayer, type FlyingCardSpec } from './FlyingCardLayer';
 import { PlayingCard } from './PlayingCard';
 import { SolitaireTrack } from './SolitaireTrack';
 import { ThemeBackdrop } from './ThemeBackdrop';
@@ -40,13 +40,6 @@ interface TractorGameProps {
   }) => { newlyUnlocked: StickerBadge[]; earnedStars: number };
 }
 
-interface FlyingPlayFx {
-  id: number;
-  card: PlayingCardData;
-  from: 'bottom' | 'top';
-  playerName: string;
-}
-
 interface HaulPopupFx {
   id: number;
   playerId: string;
@@ -61,10 +54,12 @@ export const TractorGame: React.FC<TractorGameProps> = ({
   onExit,
   onMatchFinish,
 }) => {
+  // Default: 4 players, 2 boxes of cards!
   const [config, setConfig] = useState<TractorConfig>({
     theme: initialTheme,
     mode: 'ai',
-    playerCount: 2,
+    playerCount: 4,
+    deckCount: 2,
     rulePreset: 'quick',
     includeJokers: true,
     playerName,
@@ -78,10 +73,11 @@ export const TractorGame: React.FC<TractorGameProps> = ({
     newlyUnlocked: StickerBadge[];
   } | null>(null);
 
-  // Rich VFX states
-  const [flyingPlay, setFlyingPlay] = useState<FlyingPlayFx | null>(null);
+  // Spatial VFX states
+  const [playFlyingCards, setPlayFlyingCards] = useState<FlyingCardSpec[]>([]);
+  const [collectFlyingCards, setCollectFlyingCards] = useState<FlyingCardSpec[]>([]);
   const [impactKey, setImpactKey] = useState(0);
-  const [collectStage, setCollectStage] = useState<'idle' | 'highlight' | 'sweeping'>('idle');
+  const [collectStage, setCollectStage] = useState<'idle' | 'highlight' | 'flying'>('idle');
   const [haulPopup, setHaulPopup] = useState<HaulPopupFx | null>(null);
   const [bumpedPlayerId, setBumpedPlayerId] = useState<string | null>(null);
 
@@ -90,16 +86,31 @@ export const TractorGame: React.FC<TractorGameProps> = ({
   const stateRef = useRef<TractorState>(state);
   stateRef.current = state;
 
+  // DOM element anchors for real spatial card flight!
+  const playerSeatRefs = useRef<Record<string, HTMLElement | null>>({});
+  const cardElRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const nextSlotRef = useRef<HTMLDivElement | null>(null);
+
+  const registerCardEl = useCallback((cardId: string, el: HTMLDivElement | null) => {
+    if (el) {
+      cardElRefs.current[cardId] = el;
+    } else {
+      delete cardElRefs.current[cardId];
+    }
+  }, []);
+
   const themeCfg = CARD_THEMES[state.config.theme];
   const currentPlayer = state.players[state.currentPlayerIndex];
   const humanPlayer = state.players[0];
   const opponents = state.players.slice(1);
+  const totalDeckCards = (state.config.includeJokers ? 54 : 52) * state.config.deckCount;
 
   const startNewGame = useCallback((nextConfig: TractorConfig) => {
     setConfig(nextConfig);
     setState(createInitialGameState(nextConfig));
     setRewardBanner(null);
-    setFlyingPlay(null);
+    setPlayFlyingCards([]);
+    setCollectFlyingCards([]);
     setCollectStage('idle');
     setHaulPopup(null);
     recordedMatchRef.current = false;
@@ -125,37 +136,58 @@ export const TractorGame: React.FC<TractorGameProps> = ({
     soundEngine.playCardFlip();
     const fxId = ++fxSeqRef.current;
 
-    // Trigger dramatic flying card + deck bump + landing impact
-    setFlyingPlay({
-      id: fxId,
-      card: topCard,
-      from: actor.id === 'p1' ? 'bottom' : 'top',
-      playerName: actor.name,
-    });
+    // Spatial card launch from exact actor seat -> FreeCell active slot
+    const fromEl = playerSeatRefs.current[actor.id];
+    const toEl = nextSlotRef.current;
+    if (fromEl && toEl) {
+      const fromRect = fromEl.getBoundingClientRect();
+      const toRect = toEl.getBoundingClientRect();
+      const startX = fromRect.left + fromRect.width / 2 - 40;
+      const startY = fromRect.top + fromRect.height / 2 - 56;
+      const targetX = toRect.left + toRect.width / 2 - 40;
+      const targetY = toRect.top + Math.min(toRect.height, 64) - 24;
+
+      const flyItem: FlyingCardSpec = {
+        key: `play-${fxId}`,
+        card: topCard,
+        startX,
+        startY,
+        dx: targetX - startX,
+        dy: targetY - startY,
+        delayMs: 0,
+        durationMs: 320,
+        endScale: 0.96,
+        rotateDeg: actor.id === 'p1' ? 6 : -6,
+        fadeOutAtEnd: true,
+      };
+      setPlayFlyingCards([flyItem]);
+      window.setTimeout(() => {
+        setPlayFlyingCards((curr) => curr.filter((x) => x.key !== flyItem.key));
+      }, 360);
+    }
+
     setBumpedPlayerId(actor.id);
     setImpactKey(fxId);
-
-    window.setTimeout(() => {
-      setFlyingPlay((curr) => (curr?.id === fxId ? null : curr));
-    }, 400);
     window.setTimeout(() => {
       setBumpedPlayerId((curr) => (curr === actor.id ? null : curr));
-    }, 450);
+    }, 420);
 
     setState((current) => playTopCard(current));
   }, []);
 
-  // Two-stage dramatic collect animation:
-  // Stage 1 (0..850ms): Lock-on highlight + mini sparkle confetti + stamp callout
-  // Stage 2 (850..1330ms): Matched cards swoosh together toward winner's deck
-  // Stage 3 (1330ms): Resolve state + winner deck bump + "+N 张!" floating popup
+  // Three-stage dramatic collect animation:
+  // 1) Highlight matched vertical slice + Collector Spotlight Banner (0..780ms)
+  // 2) Staggered real flying cards from each matched card's rect -> Collector's exact seat rect (780..1460ms)
+  // 3) Targeted confetti burst AT collector's seat + deck bounce + "+N 张！" popup + state resolve
   useEffect(() => {
     if (state.phase !== 'resolving_collect' || !state.pendingCollect) {
       setCollectStage('idle');
+      setCollectFlyingCards([]);
       return;
     }
 
     const collectInfo = state.pendingCollect;
+    const matchedCards = stateRef.current.track.slice(collectInfo.matchStartIndex);
     setCollectStage('highlight');
 
     if (collectInfo.reason === 'joker') {
@@ -164,46 +196,98 @@ export const TractorGame: React.FC<TractorGameProps> = ({
       soundEngine.playCollect(collectInfo.collectedCount);
     }
 
-    // Burst joyful mini confetti on every collect!
-    void confetti({
-      particleCount: collectInfo.collectedCount >= 5 ? 55 : 28,
-      spread: 65,
-      startVelocity: 28,
-      origin: { y: 0.5 },
-      colors:
-        state.config.theme === 'sakura'
-          ? ['#f472b6', '#fef08a', '#c084fc', '#ffffff']
-          : state.config.theme === 'pokemon'
-            ? ['#facc15', '#fb923c', '#38bdf8', '#4ade80']
-            : ['#fbbf24', '#f43f5e', '#ffffff', '#60a5fa'],
-    });
+    const launchFlightTimer = window.setTimeout(() => {
+      const targetEl = playerSeatRefs.current[collectInfo.playerId];
+      const targetRect = targetEl?.getBoundingClientRect();
+      const targetCenterX = targetRect
+        ? targetRect.left + targetRect.width / 2
+        : window.innerWidth / 2;
+      const targetCenterY = targetRect
+        ? targetRect.top + targetRect.height / 2
+        : collectInfo.playerId === 'p1'
+          ? window.innerHeight - 80
+          : 90;
 
-    const sweepTimer = window.setTimeout(() => {
-      setCollectStage('sweeping');
-    }, 850);
+      const fxBatchId = ++fxSeqRef.current;
+      // Cap staggered delay so huge hauls still fly swiftly and crisply
+      const stepDelay = matchedCards.length > 8 ? 30 : 50;
+
+      const specs: FlyingCardSpec[] = matchedCards.map((card, idx) => {
+        const srcRect = cardElRefs.current[card.id]?.getBoundingClientRect();
+        const startX = srcRect ? srcRect.left : window.innerWidth / 2 - 40;
+        const startY = srcRect ? srcRect.top : window.innerHeight / 2 - 56;
+        const srcW = srcRect ? srcRect.width : 80;
+        const srcH = srcRect ? srcRect.height : 112;
+
+        return {
+          key: `collect-${fxBatchId}-${card.id}`,
+          card,
+          startX,
+          startY,
+          dx: targetCenterX - (startX + srcW / 2),
+          dy: targetCenterY - (startY + srcH / 2),
+          delayMs: idx * stepDelay,
+          durationMs: 520,
+          endScale: 0.36,
+          rotateDeg: (idx % 2 === 0 ? 1 : -1) * (10 + (idx % 4) * 5),
+          fadeOutAtEnd: true,
+        };
+      });
+
+      setCollectFlyingCards(specs);
+      setCollectStage('flying');
+    }, 780);
+
+    const totalStagger = Math.min(matchedCards.length, 10) * (matchedCards.length > 8 ? 30 : 50);
+    const resolveDelay = 780 + 540 + totalStagger;
 
     const resolveTimer = window.setTimeout(() => {
       const fxId = ++fxSeqRef.current;
+      const activeTheme = stateRef.current.config.theme;
+      const targetEl = playerSeatRefs.current[collectInfo.playerId];
+      const targetRect = targetEl?.getBoundingClientRect();
+      const originX = targetRect
+        ? Math.max(0.08, Math.min(0.92, (targetRect.left + targetRect.width / 2) / window.innerWidth))
+        : 0.5;
+      const originY = targetRect
+        ? Math.max(0.08, Math.min(0.92, (targetRect.top + targetRect.height / 2) / window.innerHeight))
+        : 0.5;
+
+      // Confetti bursts directly on the winning player's avatar/deck!
+      void confetti({
+        particleCount: collectInfo.collectedCount >= 6 ? 55 : 32,
+        spread: 68,
+        startVelocity: 26,
+        origin: { x: originX, y: originY },
+        colors:
+          activeTheme === 'sakura'
+            ? ['#f472b6', '#fef08a', '#c084fc', '#ffffff']
+            : activeTheme === 'pokemon'
+              ? ['#facc15', '#fb923c', '#38bdf8', '#4ade80']
+              : ['#fbbf24', '#f43f5e', '#ffffff', '#60a5fa'],
+      });
+
       setHaulPopup({
         id: fxId,
         playerId: collectInfo.playerId,
         count: collectInfo.collectedCount,
       });
       setBumpedPlayerId(collectInfo.playerId);
+      setCollectFlyingCards([]);
       setCollectStage('idle');
       setState((prev) => resolveCollect(prev));
 
       window.setTimeout(() => {
         setHaulPopup((curr) => (curr?.id === fxId ? null : curr));
         setBumpedPlayerId((curr) => (curr === collectInfo.playerId ? null : curr));
-      }, 1150);
-    }, 1330);
+      }, 1250);
+    }, resolveDelay);
 
     return () => {
-      window.clearTimeout(sweepTimer);
+      window.clearTimeout(launchFlightTimer);
       window.clearTimeout(resolveTimer);
     };
-  }, [state.phase, state.pendingCollect, state.config.theme]);
+  }, [state.phase, state.pendingCollect]);
 
   // Handle AI turn
   useEffect(() => {
@@ -213,7 +297,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
 
     const timer = window.setTimeout(() => {
       triggerPlayCard();
-    }, 920);
+    }, 880);
 
     return () => window.clearTimeout(timer);
   }, [showSetup, state.phase, state.currentPlayerIndex, state.turnCount, state.players, triggerPlayCard]);
@@ -244,8 +328,8 @@ export const TractorGame: React.FC<TractorGameProps> = ({
 
     soundEngine.playWin();
     void confetti({
-      particleCount: p1Won ? 140 : 65,
-      spread: 95,
+      particleCount: p1Won ? 150 : 70,
+      spread: 100,
       origin: { y: 0.6 },
     });
 
@@ -271,10 +355,8 @@ export const TractorGame: React.FC<TractorGameProps> = ({
   const isP2Turn =
     state.config.mode === 'local2p' && state.phase === 'playing' && state.currentPlayerIndex === 1;
   const winner = state.players.find((p) => p.id === state.winnerId);
-  const sweepTarget: 'bottom' | 'top' | null = state.pendingCollect
-    ? state.pendingCollect.playerId === 'p1'
-      ? 'bottom'
-      : 'top'
+  const collector = state.pendingCollect
+    ? state.players.find((p) => p.id === state.pendingCollect?.playerId)
     : null;
 
   return (
@@ -282,17 +364,11 @@ export const TractorGame: React.FC<TractorGameProps> = ({
       {/* Dynamic Theme Ambient Backdrop */}
       <ThemeBackdrop theme={state.config.theme} />
 
-      {/* Flying Card Launch Overlay */}
-      {flyingPlay && (
-        <div
-          key={flyingPlay.id}
-          className={`pointer-events-none fixed left-1/2 top-1/2 z-40 ${
-            flyingPlay.from === 'bottom' ? 'animate-fly-from-bottom' : 'animate-fly-from-top'
-          }`}
-        >
-          <PlayingCard card={flyingPlay.card} theme={state.config.theme} size="md" />
-        </div>
-      )}
+      {/* Real Coordinate-Based Flying Cards Layer (Play + Targeted Collect!) */}
+      <FlyingCardLayer
+        items={[...playFlyingCards, ...collectFlyingCards]}
+        theme={state.config.theme}
+      />
 
       {/* Top Glass Header */}
       <header className="relative z-20 px-3 sm:px-5 py-2.5 bg-black/25 backdrop-blur-md border-b border-white/20">
@@ -311,7 +387,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
             </button>
 
             <div className={`px-3 py-1 rounded-xl border text-xs font-black ${themeCfg.headerPillClass}`}>
-              🚂 第 {state.turnCount}/{state.maxTurns} 回合
+              🃏 {state.config.deckCount} 盒 · 第 {state.turnCount}/{state.maxTurns} 回合
               {state.targetCardsToWin ? ` · 满 ${state.targetCardsToWin} 张夺冠` : ''}
             </div>
           </div>
@@ -355,8 +431,8 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                 setShowSetup(true);
               }}
               className="btn-3d p-2 rounded-xl bg-white/20 hover:bg-white/30 border border-white/20 cursor-pointer"
-              title="切换模式与人数"
-              aria-label="切换模式与人数"
+              title="切换人数、盒数与主题"
+              aria-label="切换人数、盒数与主题"
             >
               <Settings2 className="w-4 h-4" />
             </button>
@@ -374,10 +450,10 @@ export const TractorGame: React.FC<TractorGameProps> = ({
       </header>
 
       {/* Main Arena */}
-      <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-3 sm:px-5 py-3.5 flex flex-col justify-between gap-3.5">
+      <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-3 sm:px-5 py-3 flex flex-col justify-between gap-3">
         {/* Opponents Row */}
         <section
-          className={`grid gap-3 ${
+          className={`grid gap-2.5 sm:gap-3 ${
             opponents.length === 1
               ? 'grid-cols-1 max-w-md mx-auto w-full'
               : opponents.length === 2
@@ -393,14 +469,17 @@ export const TractorGame: React.FC<TractorGameProps> = ({
             const showHaul = haulPopup?.playerId === opp.id;
             const progressPct = state.targetCardsToWin
               ? Math.min(100, Math.round((opp.hand.length / state.targetCardsToWin) * 100))
-              : Math.min(100, Math.round((opp.hand.length / 52) * 100));
+              : Math.min(100, Math.round((opp.hand.length / totalDeckCards) * 100));
 
             return (
               <div
                 key={opp.id}
-                className={`relative rounded-3xl p-3 sm:p-3.5 border-2 transition backdrop-blur-md ${
+                ref={(el) => {
+                  playerSeatRefs.current[opp.id] = el;
+                }}
+                className={`relative rounded-3xl p-2.5 sm:p-3.5 border-2 transition backdrop-blur-md ${
                   isCollecting
-                    ? 'bg-amber-400/40 border-yellow-200 shadow-[0_0_25px_rgba(253,224,71,0.55)] scale-[1.02]'
+                    ? 'bg-amber-400/50 border-yellow-200 shadow-[0_0_32px_rgba(253,224,71,0.8)] scale-[1.04] z-20'
                     : isActive
                       ? 'bg-white/25 border-yellow-300 shadow-xl'
                       : opp.eliminated
@@ -408,53 +487,57 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                         : 'bg-black/25 border-white/20'
                 }`}
               >
+                {/* Collector active pill */}
+                {isCollecting && (
+                  <div className="animate-stamp-pop absolute -bottom-3 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[11px] font-black shadow-lg border-2 border-white">
+                    🧲 正在收牌 +{state.pendingCollect?.collectedCount}！
+                  </div>
+                )}
+
                 {/* Floating +N Haul Popup */}
                 {showHaul && haulPopup && (
-                  <div className="animate-haul-pop pointer-events-none absolute -bottom-2 right-5 z-30 px-3 py-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 font-black text-base shadow-xl border-2 border-white">
+                  <div className="animate-haul-pop pointer-events-none absolute -bottom-2 right-3 z-30 px-3 py-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 font-black text-base shadow-xl border-2 border-white">
                     +{haulPopup.count} 张！🎉
                   </div>
                 )}
 
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
                     <div
-                      className={`w-11 h-11 rounded-2xl bg-white/25 border border-white/30 flex items-center justify-center text-2xl shrink-0 shadow-sm ${
+                      className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/25 border border-white/30 flex items-center justify-center text-xl sm:text-2xl shrink-0 shadow-sm ${
                         isBumped ? 'animate-deck-bump' : ''
                       }`}
                     >
                       {opp.avatarEmoji}
                     </div>
                     <div className="min-w-0">
-                      <div className="font-black text-sm sm:text-base truncate flex items-center gap-1.5">
-                        {opp.name}
+                      <div className="font-black text-xs sm:text-base truncate flex items-center gap-1">
+                        <span className="truncate">{opp.name}</span>
                         {isActive && (
-                          <span className="px-2 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow-xs">
-                            出牌中
+                          <span className="hidden sm:inline px-2 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow-xs shrink-0">
+                            出牌
                           </span>
                         )}
                         {opp.eliminated && (
-                          <span className="px-2 py-0.5 rounded-full bg-slate-900/70 text-white text-[10px]">
-                            已出完
+                          <span className="px-1.5 py-0.5 rounded-full bg-slate-900/70 text-white text-[10px] shrink-0">
+                            出完
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-white/90 truncate">{opp.lastLine}</div>
+                      <div className="text-[11px] sm:text-xs text-white/90 truncate">{opp.lastLine}</div>
                     </div>
                   </div>
 
-                  {/* Opponent mini deck stack count */}
-                  <div className={`flex items-center gap-1.5 shrink-0 ${isBumped ? 'animate-deck-bump' : ''}`}>
-                    <div className="text-right">
-                      <div className="text-xl sm:text-2xl font-black leading-none text-amber-200">
-                        {opp.hand.length}
-                      </div>
-                      <div className="text-[10px] font-bold text-white/80">张手牌</div>
+                  <div className={`text-right shrink-0 ${isBumped ? 'animate-deck-bump' : ''}`}>
+                    <div className="text-lg sm:text-2xl font-black leading-none text-amber-200">
+                      {opp.hand.length}
                     </div>
+                    <div className="text-[10px] font-bold text-white/80">张</div>
                   </div>
                 </div>
 
                 {/* Progress bar */}
-                <div className="mt-2 h-2 rounded-full bg-black/30 overflow-hidden border border-white/10">
+                <div className="mt-2 h-1.5 sm:h-2 rounded-full bg-black/30 overflow-hidden border border-white/10">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-amber-300 to-yellow-100 transition-all duration-500"
                     style={{ width: `${progressPct}%` }}
@@ -467,7 +550,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                     type="button"
                     disabled={!isP2Turn}
                     onClick={triggerPlayCard}
-                    className={`btn-3d mt-3 w-full py-2.5 rounded-2xl font-black text-sm border-b-4 ${
+                    className={`btn-3d mt-2.5 w-full py-2.5 rounded-2xl font-black text-sm border-b-4 ${
                       isP2Turn
                         ? `${themeCfg.primaryBtnClass} border-amber-700/50 shadow-lg cursor-pointer`
                         : 'bg-white/15 border-transparent text-white/50 cursor-not-allowed'
@@ -481,62 +564,74 @@ export const TractorGame: React.FC<TractorGameProps> = ({
           })}
         </section>
 
-        {/* Center Serpentine Solitaire Track Arena */}
+        {/* Center FreeCell Vertical Cascade Arena */}
         <section
-          className={`relative rounded-[2rem] border-2 ${themeCfg.trackBgClass} backdrop-blur-xs p-3.5 sm:p-5 flex flex-col justify-between min-h-[250px] sm:min-h-[290px] shadow-[inset_0_4px_24px_rgba(0,0,0,0.28)]`}
+          className={`relative rounded-[2rem] border-2 ${themeCfg.trackBgClass} backdrop-blur-xs p-3 sm:p-5 flex flex-col justify-between min-h-[280px] sm:min-h-[340px] shadow-[inset_0_4px_24px_rgba(0,0,0,0.28)]`}
         >
           {/* Status Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/30 border border-white/15 text-xs sm:text-sm font-black text-amber-100 shadow-xs">
               <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
               <span>{state.lastEventMessage}</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-white/15 text-xs font-black text-white">
-                接龙牌列：{state.track.length} 张
-              </span>
-            </div>
+            <span className="px-2.5 py-1 rounded-full bg-white/15 text-xs font-black text-white">
+              桌面接龙：{state.track.length} 张
+            </span>
           </div>
 
-          {/* Dramatic Floating Stamp Banner during Collect */}
-          {state.phase === 'resolving_collect' && state.pendingCollect && (
-            <div className="pointer-events-none absolute inset-x-0 top-12 z-30 flex justify-center px-3">
-              <div className="animate-stamp-pop px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-300 text-slate-950 font-black text-sm sm:text-lg shadow-[0_12px_30px_rgba(0,0,0,0.35)] border-4 border-white flex items-center gap-2">
+          {/* Dramatic Collector Spotlight Banner showing WHO took the cards! */}
+          {state.phase === 'resolving_collect' && state.pendingCollect && collector && (
+            <div className="pointer-events-none sticky top-2 z-30 flex justify-center px-3 mb-2">
+              <div className="animate-stamp-pop px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-300 text-slate-950 font-black text-sm sm:text-lg shadow-[0_12px_30px_rgba(0,0,0,0.4)] border-4 border-white flex items-center gap-2">
+                <span className="text-xl sm:text-2xl">{collector.avatarEmoji}</span>
                 <span>
+                  {collector.name}{' '}
                   {state.pendingCollect.reason === 'joker'
-                    ? `✨ ${themeCfg.jokerCallout}`
-                    : `🚂 匹配「${state.pendingCollect.matchedRankLabel}」！收走 ${state.pendingCollect.collectedCount} 张牌！`}
+                    ? `打出${state.pendingCollect.matchedRankLabel}通吃`
+                    : `匹配「${state.pendingCollect.matchedRankLabel}」`}
+                  ，收走 {state.pendingCollect.collectedCount} 张牌！
                 </span>
               </div>
             </div>
           )}
 
-          {/* Serpentine Solitaire Track — ALL earlier cards stay visible at once! */}
-          <div className="flex-1 flex flex-col justify-center">
+          {/* FreeCell Vertical Overlapping Columns */}
+          <div className="flex-1 flex items-start justify-center overflow-x-auto">
             <SolitaireTrack
               track={state.track}
               theme={state.config.theme}
               pendingCollect={state.pendingCollect}
               collectStage={collectStage}
-              sweepTarget={sweepTarget}
               impactKey={impactKey}
+              registerCardEl={registerCardEl}
+              nextSlotRef={nextSlotRef}
             />
           </div>
         </section>
 
         {/* Bottom Human Player Dock */}
         <section
+          ref={(el) => {
+            playerSeatRefs.current[humanPlayer.id] = el;
+          }}
           className={`relative rounded-[2rem] p-3.5 sm:p-4 border-2 transition backdrop-blur-md ${
             state.pendingCollect?.playerId === humanPlayer.id
-              ? 'bg-amber-400/40 border-yellow-200 shadow-[0_0_30px_rgba(253,224,71,0.55)]'
+              ? 'bg-amber-400/50 border-yellow-200 shadow-[0_0_36px_rgba(253,224,71,0.75)]'
               : isP1Turn
                 ? 'bg-white/25 border-yellow-300 shadow-2xl'
                 : 'bg-black/25 border-white/20'
           }`}
         >
+          {/* Collector active pill for Human Player */}
+          {state.pendingCollect?.playerId === humanPlayer.id && (
+            <div className="animate-stamp-pop absolute -top-4 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-3.5 py-1 rounded-full bg-yellow-300 text-slate-950 text-xs font-black shadow-lg border-2 border-white">
+              🧲 {humanPlayer.name} 正在收走 +{state.pendingCollect.collectedCount} 张牌！
+            </div>
+          )}
+
           {/* Floating +N Haul Popup for Human Player */}
           {haulPopup?.playerId === humanPlayer.id && (
-            <div className="animate-haul-pop pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 font-black text-lg shadow-2xl border-2 border-white">
+            <div className="animate-haul-pop pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 font-black text-lg shadow-2xl border-2 border-white">
               +{haulPopup.count} 张收入囊中！🎉
             </div>
           )}
@@ -557,12 +652,11 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                 }`}
                 aria-label="点击牌堆出牌"
               >
-                {/* Layered 3D stack thickness */}
                 {humanPlayer.hand.length > 6 && (
-                  <div className="absolute top-2 left-2 w-15 h-22 sm:w-18 sm:h-26 rounded-xl bg-black/45" />
+                  <div className="absolute top-2 left-2 w-16 h-23 sm:w-18 sm:h-26 rounded-xl bg-black/45" />
                 )}
                 {humanPlayer.hand.length > 2 && (
-                  <div className="absolute top-1 left-1 w-15 h-22 sm:w-18 sm:h-26 rounded-xl bg-black/30" />
+                  <div className="absolute top-1 left-1 w-16 h-23 sm:w-18 sm:h-26 rounded-xl bg-black/30" />
                 )}
                 <PlayingCard faceDown theme={state.config.theme} size="xs" />
                 <span className="absolute -bottom-2 -right-2 px-2.5 py-0.5 rounded-full bg-amber-300 text-slate-950 font-black text-xs shadow-lg border-2 border-white">
@@ -590,7 +684,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                       width: `${
                         state.targetCardsToWin
                           ? Math.min(100, Math.round((humanPlayer.hand.length / state.targetCardsToWin) * 100))
-                          : Math.min(100, Math.round((humanPlayer.hand.length / 52) * 100))
+                          : Math.min(100, Math.round((humanPlayer.hand.length / totalDeckCards) * 100))
                       }%`,
                     }}
                   />
@@ -610,10 +704,10 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                     : 'bg-white/15 border-transparent text-white/60 cursor-not-allowed'
                 }`}
               >
-                {state.phase === 'resolving_collect'
-                  ? collectStage === 'sweeping'
-                    ? '🚀 正在飞回牌堆...'
-                    : '✨ 配对闪光中...'
+                {state.phase === 'resolving_collect' && collector
+                  ? collectStage === 'flying'
+                    ? `🚀 飞入 ${collector.name} 牌堆...`
+                    : `✨ ${collector.name} 收牌中...`
                   : isP1Turn
                     ? '🎴 出一张牌！（空格）'
                     : `⏳ 等待 ${currentPlayer?.name ?? ''}...`}
@@ -690,7 +784,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                       className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-100 text-sm"
                     >
                       <span className="font-black">
-                        {i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'} {p.avatarEmoji} {p.name}
+                        {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '🏅'} {p.avatarEmoji} {p.name}
                       </span>
                       <span className="font-black text-slate-700">
                         手牌 {p.hand.length} 张 · 收 {p.totalCollected} 张
@@ -718,7 +812,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                   }}
                   className="btn-3d py-3 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-black text-base border-b-4 border-amber-300 cursor-pointer"
                 >
-                  换个主题 🎨
+                  换个设置 🎨
                 </button>
               </div>
 

@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
-import { Sparkles, Users, Bot, Zap, Play, Check } from 'lucide-react';
+import { Sparkles, Users, Bot, Zap, Play, Check, Minus, Plus, Layers } from 'lucide-react';
 import type { CardThemeId } from '../../core/types';
 import { THEME_LIST } from '../../themes/cardThemes';
 import { PlayingCard } from './PlayingCard';
-import type { GameMode, RulePreset, TractorConfig } from './engine';
+import {
+  MAX_DECK_COUNT,
+  MIN_DECK_COUNT,
+  type GameMode,
+  type RulePreset,
+  type TractorConfig,
+} from './engine';
 import { soundEngine } from '../../core/sound';
 
 interface TractorSetupModalProps {
@@ -20,8 +26,13 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
   const [theme, setTheme] = useState<CardThemeId>(initialConfig.theme);
   const [mode, setMode] = useState<GameMode>(initialConfig.mode);
   const [playerCount, setPlayerCount] = useState<2 | 3 | 4>(initialConfig.playerCount);
+  const [deckCount, setDeckCount] = useState<number>(initialConfig.deckCount);
   const [rulePreset, setRulePreset] = useState<RulePreset>(initialConfig.rulePreset);
   const [includeJokers, setIncludeJokers] = useState<boolean>(initialConfig.includeJokers);
+
+  const effectivePlayers = mode === 'local2p' ? 2 : playerCount;
+  const totalCards = (includeJokers ? 54 : 52) * deckCount;
+  const perPlayerCards = Math.floor(totalCards / effectivePlayers);
 
   const handleStart = () => {
     soundEngine.playClick();
@@ -29,7 +40,8 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
       ...initialConfig,
       theme,
       mode,
-      playerCount: mode === 'local2p' ? 2 : playerCount,
+      playerCount: effectivePlayers,
+      deckCount,
       rulePreset,
       includeJokers,
     });
@@ -43,7 +55,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
           <div>
             <h1 className="text-2xl font-black flex items-center gap-2">🚂 纸牌拖拉机 · 开局设置</h1>
             <p className="text-xs sm:text-sm text-white/95 mt-0.5 font-medium">
-              选好卡牌主题和小伙伴，马上铺开接龙小火车！
+              默认 4 人局 · 2 盒牌，空当接龙竖排叠加一眼看全！
             </p>
           </div>
           {onCancel && (
@@ -60,8 +72,8 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
           )}
         </div>
 
-        <div className="p-5 sm:p-6 space-y-6">
-          {/* 1. Theme Picker with Face-up + Back Cards */}
+        <div className="p-5 sm:p-6 space-y-5">
+          {/* 1. Theme Picker */}
           <div className="space-y-2.5">
             <label className="text-sm font-black text-slate-700 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-pink-500" />
@@ -79,7 +91,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                       soundEngine.playClick();
                       setTheme(item.id);
                     }}
-                    className={`btn-3d relative rounded-2xl p-3.5 text-center border-2 transition cursor-pointer flex sm:flex-col items-center gap-3 sm:gap-2 ${
+                    className={`btn-3d relative rounded-2xl p-3 text-center border-2 transition cursor-pointer flex sm:flex-col items-center gap-3 sm:gap-2 ${
                       selected
                         ? 'border-pink-500 border-b-4 bg-gradient-to-b from-pink-50 to-amber-50/70 shadow-lg'
                         : 'border-slate-200 border-b-4 bg-slate-50/70 hover:border-pink-300'
@@ -100,6 +112,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                           size="xs"
                           card={{
                             id: `setup-${item.id}`,
+                            deckIndex: 1,
                             suit: sampleSuit,
                             rank: 1,
                             rankLabel: 'A',
@@ -141,7 +154,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                 >
                   <Bot className="w-5 h-5" />
                   <span>人机对战</span>
-                  <span className="text-[11px] font-semibold opacity-75">和可爱 AI 玩</span>
+                  <span className="text-[11px] font-semibold opacity-75">默认 4 人热闹局</span>
                 </button>
                 <button
                   type="button"
@@ -183,6 +196,9 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                       }`}
                     >
                       {cnt} 人局
+                      {cnt === 4 && (
+                        <span className="block text-[10px] font-bold text-amber-600">默认</span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -194,8 +210,59 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
             </div>
           </div>
 
-          {/* 3. Pace & Magic Jokers */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          {/* 3. Deck Count Stepper (Default 2 Boxes, +/- adjustable) */}
+          <div className="rounded-2xl bg-gradient-to-r from-amber-50 via-rose-50/70 to-sky-50 border-2 border-amber-200 p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-400 text-white flex items-center justify-center shadow-sm shrink-0">
+                <Layers className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-black text-slate-800">
+                  第四步：选择牌的盒数（默认 2 盒）
+                </div>
+                <div className="text-xs font-semibold text-slate-600 mt-0.5">
+                  当前共 <span className="text-rose-600 font-black">{totalCards}</span> 张牌 ·
+                  每人开局分得 <span className="text-amber-700 font-black">{perPlayerCards}</span> 张
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={deckCount <= MIN_DECK_COUNT}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setDeckCount((v) => Math.max(MIN_DECK_COUNT, v - 1));
+                }}
+                aria-label="减少一盒牌"
+                className="btn-3d w-11 h-11 rounded-2xl bg-white border-2 border-amber-300 border-b-4 text-slate-800 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Minus className="w-5 h-5 stroke-[3]" />
+              </button>
+
+              <div className="min-w-[82px] text-center px-3 py-2 rounded-2xl bg-white border-2 border-amber-300 shadow-inner">
+                <span className="text-xl font-black text-rose-600">{deckCount}</span>
+                <span className="text-xs font-black text-slate-600 ml-1">盒牌</span>
+              </div>
+
+              <button
+                type="button"
+                disabled={deckCount >= MAX_DECK_COUNT}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setDeckCount((v) => Math.min(MAX_DECK_COUNT, v + 1));
+                }}
+                aria-label="增加一盒牌"
+                className="btn-3d w-11 h-11 rounded-2xl bg-white border-2 border-amber-300 border-b-4 text-slate-800 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Plus className="w-5 h-5 stroke-[3]" />
+              </button>
+            </div>
+          </div>
+
+          {/* 4. Pace & Magic Jokers */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-2xl bg-slate-50 border-2 border-slate-200 p-3 flex items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-black text-slate-800 flex items-center gap-1">
@@ -263,7 +330,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
             className="btn-3d w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 text-white font-black text-lg border-b-[5px] border-rose-700 shadow-xl flex items-center justify-center gap-2 cursor-pointer"
           >
             <Play className="w-6 h-6 fill-current" />
-            发牌！开始接龙拖拉机
+            发 {deckCount} 盒牌！开始 {effectivePlayers} 人拖拉机
           </button>
         </div>
       </div>

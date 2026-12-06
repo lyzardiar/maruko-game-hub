@@ -184,7 +184,7 @@ export const HubHome: React.FC<HubHomeProps> = ({
                   <PlayingCard
                     theme="classic"
                     size="sm"
-                    card={{ id: 'hero-cl', suit: 'hearts', rank: 1, rankLabel: 'A', isJoker: false }}
+                    card={{ id: 'hero-cl', deckIndex: 1, suit: 'hearts', rank: 1, rankLabel: 'A', isJoker: false }}
                   />
                 </button>
                 <button
@@ -199,7 +199,7 @@ export const HubHome: React.FC<HubHomeProps> = ({
                   <PlayingCard
                     theme="sakura"
                     size="md"
-                    card={{ id: 'hero-sk', suit: 'hearts', rank: 1, rankLabel: 'A', isJoker: false }}
+                    card={{ id: 'hero-sk', deckIndex: 1, suit: 'hearts', rank: 1, rankLabel: 'A', isJoker: false }}
                   />
                 </button>
                 <button
@@ -214,7 +214,7 @@ export const HubHome: React.FC<HubHomeProps> = ({
                   <PlayingCard
                     theme="pokemon"
                     size="sm"
-                    card={{ id: 'hero-pk', suit: 'spades', rank: 1, rankLabel: 'A', isJoker: false }}
+                    card={{ id: 'hero-pk', deckIndex: 1, suit: 'spades', rank: 1, rankLabel: 'A', isJoker: false }}
                   />
                 </button>
               </div>
@@ -258,6 +258,7 @@ export const HubHome: React.FC<HubHomeProps> = ({
                         size="xs"
                         card={{
                           id: `preview-${theme.id}`,
+                          deckIndex: 1,
                           suit: sampleSuit,
                           rank: 7,
                           rankLabel: '7',
