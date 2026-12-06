@@ -26,11 +26,12 @@ export interface CardThemeConfig {
   badgeEmoji: string;
   previewGradient: string;
   tableBgClass: string;
+  boardBgClass: string;
+  sidebarBgClass: string;
   tableAccentRing: string;
   headerPillClass: string;
   cardSurfaceClass: string;
   cardBorderClass: string;
-  trackBgClass: string;
   primaryBtnClass: string;
   collectCallout: string;
   jokerCallout: string;
@@ -43,24 +44,26 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     id: 'classic',
     name: '经典皇家扑克',
     shortName: '经典',
-    tagline: '红黑花色清爽清晰，纯正童年扑克手感',
+    tagline: '祖母绿皇家牌桌 + 象牙质感扑克',
     badgeEmoji: '♠️',
-    previewGradient: 'from-emerald-500 via-teal-500 to-cyan-600',
-    tableBgClass: 'bg-gradient-to-b from-emerald-800 via-emerald-700 to-teal-900',
-    tableAccentRing: 'border-amber-300/40',
-    headerPillClass: 'bg-emerald-950/50 text-amber-100 border-amber-300/30',
-    cardSurfaceClass: 'bg-gradient-to-b from-white to-stone-50',
+    previewGradient: 'from-emerald-600 via-teal-600 to-emerald-800',
+    tableBgClass: 'bg-gradient-to-br from-[#0b2e24] via-[#104335] to-[#08211a]',
+    boardBgClass: 'bg-gradient-to-b from-[#135442]/90 to-[#0c3b2e]/95 border-amber-300/45',
+    sidebarBgClass: 'bg-[#09241c]/75 border-amber-300/25',
+    tableAccentRing: 'border-amber-300/45',
+    headerPillClass: 'bg-[#061a14]/70 text-amber-100 border-amber-300/35',
+    // 100% SOLID OPAQUE ivory card face — never bleeds through!
+    cardSurfaceClass: 'bg-[#fffdf8]',
     cardBorderClass: 'border-stone-300',
-    trackBgClass: 'bg-emerald-950/35 border-amber-200/30',
-    primaryBtnClass: 'bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-stone-950',
+    primaryBtnClass: 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-stone-950 border-b-amber-700',
     collectCallout: '嘟嘟——小火车大丰收！',
     jokerCallout: '王牌降临！全桌通吃！',
     suits: {
       spades: {
         symbol: '♠',
         label: '黑桃',
-        colorClass: 'text-slate-800',
-        hex: '#1e293b',
+        colorClass: 'text-slate-900',
+        hex: '#0f172a',
         bgTint: '#f1f5f9',
         borderTint: '#cbd5e1',
       },
@@ -75,8 +78,8 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
       clubs: {
         symbol: '♣',
         label: '梅花',
-        colorClass: 'text-slate-800',
-        hex: '#1e293b',
+        colorClass: 'text-slate-900',
+        hex: '#0f172a',
         bgTint: '#f1f5f9',
         borderTint: '#cbd5e1',
       },
@@ -114,17 +117,19 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
   pokemon: {
     id: 'pokemon',
     name: '宠物小精灵',
-    shortName: '宠物小精灵',
-    tagline: '雷火水草四大属性卡面 + 精灵球卡背',
+    shortName: '精灵',
+    tagline: '精灵竞技场牌垫 + 雷火水草属性卡面',
     badgeEmoji: '⚡',
     previewGradient: 'from-amber-400 via-orange-400 to-rose-500',
-    tableBgClass: 'bg-gradient-to-b from-sky-500 via-emerald-500 to-teal-700',
-    tableAccentRing: 'border-yellow-200/60',
-    headerPillClass: 'bg-sky-950/45 text-yellow-100 border-yellow-300/40',
-    cardSurfaceClass: 'bg-gradient-to-b from-amber-50 via-white to-sky-50',
+    tableBgClass: 'bg-gradient-to-br from-[#0e2a47] via-[#114357] to-[#0b2738]',
+    boardBgClass: 'bg-gradient-to-b from-[#13546b]/90 to-[#0c384a]/95 border-yellow-300/50',
+    sidebarBgClass: 'bg-[#092036]/75 border-sky-300/25',
+    tableAccentRing: 'border-yellow-300/60',
+    headerPillClass: 'bg-[#07192b]/70 text-yellow-100 border-yellow-300/40',
+    // 100% SOLID OPAQUE crisp light-cream TCG card face!
+    cardSurfaceClass: 'bg-[#fffef7]',
     cardBorderClass: 'border-amber-400',
-    trackBgClass: 'bg-sky-950/30 border-yellow-200/45',
-    primaryBtnClass: 'bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-400 hover:from-yellow-200 hover:to-orange-300 text-slate-900',
+    primaryBtnClass: 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-400 text-slate-950 border-b-orange-700',
     collectCallout: '就决定是你了！收服这串精灵牌！',
     jokerCallout: '大师球闪光！收服全场精灵！',
     suits: {
@@ -186,17 +191,20 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
   sakura: {
     id: 'sakura',
     name: '百变小樱',
-    shortName: '百变小樱',
-    tagline: '樱花鎏金星梦魔法牌 + 梦幻星月阵',
+    shortName: '小樱',
+    tagline: '星夜樱花绒布桌 + 鎏金魔法牌',
     badgeEmoji: '🌸',
     previewGradient: 'from-pink-400 via-rose-400 to-purple-500',
-    tableBgClass: 'bg-gradient-to-b from-pink-400 via-rose-400 to-purple-600',
-    tableAccentRing: 'border-amber-100/60',
-    headerPillClass: 'bg-purple-950/40 text-pink-50 border-amber-200/45',
-    cardSurfaceClass: 'bg-gradient-to-b from-rose-50 via-amber-50/40 to-pink-50',
+    // Luxurious deep plum-rose starlight velvet so ivory-pink gold cards pop crisply!
+    tableBgClass: 'bg-gradient-to-br from-[#471d4e] via-[#66265d] to-[#341645]',
+    boardBgClass: 'bg-gradient-to-b from-[#5d245e]/90 to-[#3f1847]/95 border-amber-200/50',
+    sidebarBgClass: 'bg-[#2c1138]/72 border-pink-200/25',
+    tableAccentRing: 'border-amber-200/55',
+    headerPillClass: 'bg-[#240d2e]/75 text-pink-50 border-amber-200/40',
+    // 100% SOLID OPAQUE warm pearl-blossom card face — zero transparency bleed!
+    cardSurfaceClass: 'bg-[#fff8fb]',
     cardBorderClass: 'border-amber-400',
-    trackBgClass: 'bg-purple-950/30 border-pink-100/45',
-    primaryBtnClass: 'bg-gradient-to-r from-amber-300 via-pink-300 to-rose-300 hover:from-amber-200 hover:to-rose-200 text-purple-950',
+    primaryBtnClass: 'bg-gradient-to-b from-amber-200 via-pink-300 to-rose-400 text-purple-950 border-b-rose-700',
     collectCallout: '封印解除！星梦魔法牌全部收下！',
     jokerCallout: '星之杖闪耀！全桌魔法牌回归！',
     suits: {
@@ -237,14 +245,14 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
       {
         name: '小可守护兽',
         avatarEmoji: '🦁',
-        playLines: ['本大爷来抽一张魔法牌！', '吃完甜点就出牌～', '绝对没问题！'],
-        collectLines: ['哈哈！全部封印回来啦！', '太厉害了，奖励一颗布丁！'],
+        playLines: ['本大爷来抽魔法牌！', '吃完甜点就出牌～', '绝对没问题！'],
+        collectLines: ['哈哈！全部封印回来啦！', '太厉害了，奖励布丁！'],
       },
       {
         name: '知世小画家',
         avatarEmoji: '🎀',
-        playLines: ['这一张一定很优雅呢～', '我来记录最美的出牌瞬间！', '轻轻翻开魔法牌～'],
-        collectLines: ['真是太美妙的收获呢！', '这么多魔法牌都齐聚了！'],
+        playLines: ['这一张一定很优雅～', '记录最美出牌瞬间！', '轻轻翻开魔法牌～'],
+        collectLines: ['真是太美妙的收获呢！', '魔法牌都齐聚啦！'],
       },
       {
         name: '小狼魔法师',

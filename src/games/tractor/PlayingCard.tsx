@@ -17,10 +17,10 @@ interface PlayingCardProps {
 }
 
 const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg', string> = {
-  xs: 'w-16 h-23 sm:w-18 sm:h-26 rounded-xl',
-  sm: 'w-20 h-28 sm:w-22 sm:h-32 rounded-2xl',
-  md: 'w-24 h-34 sm:w-26 sm:h-36 rounded-2xl',
-  lg: 'w-28 h-40 rounded-2xl',
+  xs: 'w-[72px] h-[104px] rounded-xl',
+  sm: 'w-[86px] h-[124px] sm:w-[96px] sm:h-[138px] rounded-2xl',
+  md: 'w-[96px] h-[138px] sm:w-[110px] sm:h-[156px] rounded-2xl',
+  lg: 'w-[114px] h-[162px] rounded-2xl',
 };
 
 export const PlayingCard: React.FC<PlayingCardProps> = ({
@@ -55,12 +55,12 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
     ? card.jokerKind === 'big'
       ? 'text-rose-600'
       : 'text-purple-600'
-    : suitMeta?.colorClass ?? 'text-slate-800';
+    : suitMeta?.colorClass ?? 'text-slate-900';
 
   const outerBorder = highlighted
-    ? 'border-amber-300 ring-4 ring-yellow-300/95'
+    ? 'border-yellow-300 ring-4 ring-amber-300/95'
     : isNewest
-      ? 'border-amber-400 ring-2 ring-amber-200/85'
+      ? 'border-amber-400 ring-2 ring-amber-200/90'
       : card.isJoker
         ? 'border-amber-400'
         : themeCfg.cardBorderClass;
@@ -77,32 +77,35 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
         highlighted || card.isJoker ? 'card-foil-active' : ''
       } relative shrink-0 select-none border-2 ${outerBorder} ${
         themeCfg.cardSurfaceClass
-      } shadow-[0_6px_14px_rgba(15,23,42,0.3)] overflow-hidden flex flex-col justify-between ${
-        compact ? 'p-1.5' : 'px-2 py-1.5'
+      } shadow-[0_-2px_8px_rgba(0,0,0,0.22),0_6px_14px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col justify-between ${
+        compact ? 'px-1.5 py-1' : 'px-2 py-1.5'
       } transition-transform ${animClass} ${invisible ? 'opacity-0 pointer-events-none' : ''} ${className}`}
     >
-      {/* Ornate inner frames per theme */}
+      {/* Solid opaque protective backing to guarantee zero bleed-through on FreeCell overlap */}
+      <div className={`pointer-events-none absolute inset-0 ${themeCfg.cardSurfaceClass} z-0`} />
+
+      {/* Ornate inner filigree frame */}
       {theme === 'sakura' && (
-        <div className="pointer-events-none absolute inset-[3px] rounded-[11px] border border-amber-300/85" />
+        <div className="pointer-events-none absolute inset-[3px] rounded-[11px] border border-amber-300/80 z-[1]" />
       )}
       {theme === 'pokemon' && suitMeta && (
         <div
-          className="pointer-events-none absolute inset-0 opacity-20"
+          className="pointer-events-none absolute inset-0 opacity-18 z-[1]"
           style={{
-            background: `radial-gradient(circle at 50% 55%, ${suitMeta.borderTint}, transparent 72%)`,
+            background: `radial-gradient(circle at 50% 56%, ${suitMeta.borderTint}, transparent 70%)`,
           }}
         />
       )}
 
-      {/* Crisp FreeCell Top Strip: Rank + Suit on left, order badge + mini suit on right */}
-      <div className={`relative z-10 flex items-center justify-between gap-1 leading-none ${cornerColorClass}`}>
+      {/* Crisp FreeCell Top Strip: high-contrast Rank + Suit on left, sequence badge on right */}
+      <div className={`relative z-10 flex items-center justify-between gap-1 leading-none pt-0.5 ${cornerColorClass}`}>
         <div className="flex items-center gap-0.5">
           <span
             className={
               card.isJoker
                 ? compact
-                  ? 'text-xs font-black'
-                  : 'text-sm font-black'
+                  ? 'text-[11px] font-black'
+                  : 'text-xs font-black'
                 : compact
                   ? 'text-base sm:text-lg font-black tracking-tight'
                   : 'text-lg sm:text-xl font-black tracking-tight'
@@ -119,22 +122,23 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1">
-          {orderNumber !== undefined && (
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none ${
-                orderNumber === 1
-                  ? 'bg-rose-500 text-white'
-                  : isNewest
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'bg-slate-900/10 text-slate-600'
-              }`}
-            >
-              {orderNumber === 1 ? '🚂1' : `#${orderNumber}`}
-            </span>
-          )}
-        </div>
+        {orderNumber !== undefined && (
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none ${
+              orderNumber === 1
+                ? 'bg-rose-500 text-white shadow-xs'
+                : isNewest
+                  ? 'bg-amber-400 text-slate-950 shadow-xs'
+                  : 'bg-slate-900/10 text-slate-600'
+            }`}
+          >
+            {orderNumber === 1 ? '🚂1' : `#${orderNumber}`}
+          </span>
+        )}
       </div>
+
+      {/* Subtle thin divider under top strip so overlapped FreeCell stacks look ultra clean */}
+      <div className="relative z-10 h-px w-full bg-slate-900/6 mt-0.5" />
 
       {/* Center Art */}
       <div className="relative z-10 flex items-center justify-center my-auto">
@@ -149,13 +153,13 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       </div>
 
       {/* Bottom Ribbon / Rank */}
-      <div className={`relative z-10 flex items-end justify-between leading-none ${cornerColorClass}`}>
-        {theme === 'sakura' && suitMeta && !compact && (
+      <div className={`relative z-10 flex items-end justify-between leading-none pb-0.5 ${cornerColorClass}`}>
+        {theme === 'sakura' && suitMeta && (
           <span className="text-[8px] font-extrabold tracking-widest uppercase text-amber-700/80">
             {suitMeta.label}
           </span>
         )}
-        {theme === 'pokemon' && suitMeta && !compact && (
+        {theme === 'pokemon' && suitMeta && (
           <span className="text-[8px] font-extrabold text-slate-500">{suitMeta.label}系</span>
         )}
         <span

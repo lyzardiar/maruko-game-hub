@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { CardThemeId, StickerBadge } from '../../core/types';
 import { CARD_THEMES, THEME_LIST } from '../../themes/cardThemes';
+import { CharacterAvatar } from '../../themes/CharacterAvatar';
 import { soundEngine } from '../../core/sound';
 import {
   createInitialGameState,
@@ -21,7 +22,6 @@ import {
   type TractorState,
 } from './engine';
 import { FlyingCardLayer, type FlyingCardSpec } from './FlyingCardLayer';
-import { PlayingCard } from './PlayingCard';
 import { SolitaireTrack } from './SolitaireTrack';
 import { ThemeBackdrop } from './ThemeBackdrop';
 import { TractorRulesModal } from './TractorRulesModal';
@@ -54,7 +54,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
   onExit,
   onMatchFinish,
 }) => {
-  // Default: 4 players, 2 boxes of cards!
+  // Default: 4 players, 2 boxes of cards
   const [config, setConfig] = useState<TractorConfig>({
     theme: initialTheme,
     mode: 'ai',
@@ -86,7 +86,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
   const stateRef = useRef<TractorState>(state);
   stateRef.current = state;
 
-  // DOM element anchors for real spatial card flight!
+  // DOM element anchors for real Left <-> Right spatial flight!
   const playerSeatRefs = useRef<Record<string, HTMLElement | null>>({});
   const cardElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const nextSlotRef = useRef<HTMLDivElement | null>(null);
@@ -136,15 +136,15 @@ export const TractorGame: React.FC<TractorGameProps> = ({
     soundEngine.playCardFlip();
     const fxId = ++fxSeqRef.current;
 
-    // Spatial card launch from exact actor seat -> FreeCell active slot
+    // Launch flying card from actor's left-side portrait -> right-side FreeCell cascade!
     const fromEl = playerSeatRefs.current[actor.id];
     const toEl = nextSlotRef.current;
     if (fromEl && toEl) {
       const fromRect = fromEl.getBoundingClientRect();
       const toRect = toEl.getBoundingClientRect();
-      const startX = fromRect.left + fromRect.width / 2 - 40;
-      const startY = fromRect.top + fromRect.height / 2 - 56;
-      const targetX = toRect.left + toRect.width / 2 - 40;
+      const startX = fromRect.left + fromRect.width / 2 - 42;
+      const startY = fromRect.top + fromRect.height / 2 - 58;
+      const targetX = toRect.left + toRect.width / 2 - 42;
       const targetY = toRect.top + Math.min(toRect.height, 64) - 24;
 
       const flyItem: FlyingCardSpec = {
@@ -157,7 +157,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
         delayMs: 0,
         durationMs: 320,
         endScale: 0.96,
-        rotateDeg: actor.id === 'p1' ? 6 : -6,
+        rotateDeg: 8,
         fadeOutAtEnd: true,
       };
       setPlayFlyingCards([flyItem]);
@@ -176,9 +176,9 @@ export const TractorGame: React.FC<TractorGameProps> = ({
   }, []);
 
   // Three-stage dramatic collect animation:
-  // 1) Highlight matched vertical slice + Collector Spotlight Banner (0..780ms)
-  // 2) Staggered real flying cards from each matched card's rect -> Collector's exact seat rect (780..1460ms)
-  // 3) Targeted confetti burst AT collector's seat + deck bounce + "+N 张！" popup + state resolve
+  // 1) Highlight matched vertical slice + Collector Spotlight (0..780ms)
+  // 2) Staggered flying cards zoom LEFT from Right Board -> exact Winner Seat portrait!
+  // 3) Confetti bursts directly on winner's portrait + deck bounce + "+N 张！" popup
   useEffect(() => {
     if (state.phase !== 'resolving_collect' || !state.pendingCollect) {
       setCollectStage('idle');
@@ -201,23 +201,22 @@ export const TractorGame: React.FC<TractorGameProps> = ({
       const targetRect = targetEl?.getBoundingClientRect();
       const targetCenterX = targetRect
         ? targetRect.left + targetRect.width / 2
-        : window.innerWidth / 2;
+        : window.innerWidth * 0.22;
       const targetCenterY = targetRect
         ? targetRect.top + targetRect.height / 2
         : collectInfo.playerId === 'p1'
-          ? window.innerHeight - 80
-          : 90;
+          ? window.innerHeight - 100
+          : 120;
 
       const fxBatchId = ++fxSeqRef.current;
-      // Cap staggered delay so huge hauls still fly swiftly and crisply
       const stepDelay = matchedCards.length > 8 ? 30 : 50;
 
       const specs: FlyingCardSpec[] = matchedCards.map((card, idx) => {
         const srcRect = cardElRefs.current[card.id]?.getBoundingClientRect();
-        const startX = srcRect ? srcRect.left : window.innerWidth / 2 - 40;
-        const startY = srcRect ? srcRect.top : window.innerHeight / 2 - 56;
-        const srcW = srcRect ? srcRect.width : 80;
-        const srcH = srcRect ? srcRect.height : 112;
+        const startX = srcRect ? srcRect.left : window.innerWidth * 0.72;
+        const startY = srcRect ? srcRect.top : window.innerHeight * 0.45;
+        const srcW = srcRect ? srcRect.width : 84;
+        const srcH = srcRect ? srcRect.height : 120;
 
         return {
           key: `collect-${fxBatchId}-${card.id}`,
@@ -228,8 +227,8 @@ export const TractorGame: React.FC<TractorGameProps> = ({
           dy: targetCenterY - (startY + srcH / 2),
           delayMs: idx * stepDelay,
           durationMs: 520,
-          endScale: 0.36,
-          rotateDeg: (idx % 2 === 0 ? 1 : -1) * (10 + (idx % 4) * 5),
+          endScale: 0.34,
+          rotateDeg: -(10 + (idx % 4) * 5),
           fadeOutAtEnd: true,
         };
       });
@@ -248,16 +247,15 @@ export const TractorGame: React.FC<TractorGameProps> = ({
       const targetRect = targetEl?.getBoundingClientRect();
       const originX = targetRect
         ? Math.max(0.08, Math.min(0.92, (targetRect.left + targetRect.width / 2) / window.innerWidth))
-        : 0.5;
+        : 0.22;
       const originY = targetRect
         ? Math.max(0.08, Math.min(0.92, (targetRect.top + targetRect.height / 2) / window.innerHeight))
         : 0.5;
 
-      // Confetti bursts directly on the winning player's avatar/deck!
       void confetti({
-        particleCount: collectInfo.collectedCount >= 6 ? 55 : 32,
-        spread: 68,
-        startVelocity: 26,
+        particleCount: collectInfo.collectedCount >= 6 ? 50 : 28,
+        spread: 64,
+        startVelocity: 24,
         origin: { x: originX, y: originY },
         colors:
           activeTheme === 'sakura'
@@ -297,12 +295,12 @@ export const TractorGame: React.FC<TractorGameProps> = ({
 
     const timer = window.setTimeout(() => {
       triggerPlayCard();
-    }, 880);
+    }, 860);
 
     return () => window.clearTimeout(timer);
   }, [showSetup, state.phase, state.currentPlayerIndex, state.turnCount, state.players, triggerPlayCard]);
 
-  // Keyboard shortcut (Space / Enter) for human player turn
+  // Keyboard shortcut (Space / Enter)
   useEffect(() => {
     if (showSetup || showRules) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -318,7 +316,7 @@ export const TractorGame: React.FC<TractorGameProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showSetup, showRules, state.phase, state.currentPlayerIndex, state.players, triggerPlayCard]);
 
-  // Handle Game Finish confetti + progress update
+  // Game finish celebration
   useEffect(() => {
     if (state.phase !== 'finished' || recordedMatchRef.current) return;
     recordedMatchRef.current = true;
@@ -360,40 +358,36 @@ export const TractorGame: React.FC<TractorGameProps> = ({
     : null;
 
   return (
-    <div className={`relative min-h-screen ${themeCfg.tableBgClass} text-white flex flex-col overflow-hidden`}>
-      {/* Dynamic Theme Ambient Backdrop */}
+    <div
+      className={`relative h-[100dvh] w-full ${themeCfg.tableBgClass} text-white flex flex-col overflow-hidden`}
+    >
+      {/* Subtle luxury theme backdrop */}
       <ThemeBackdrop theme={state.config.theme} />
 
-      {/* Real Coordinate-Based Flying Cards Layer (Play + Targeted Collect!) */}
+      {/* Spatial Left <-> Right Flying Card Layer */}
       <FlyingCardLayer
         items={[...playFlyingCards, ...collectFlyingCards]}
         theme={state.config.theme}
       />
 
-      {/* Top Glass Header */}
-      <header className="relative z-20 px-3 sm:px-5 py-2.5 bg-black/25 backdrop-blur-md border-b border-white/20">
-        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onExit();
-              }}
-              className="btn-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 font-black text-xs sm:text-sm border border-white/25 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              大厅
-            </button>
+      {/* Compact Single-Row Top Bar (Always 48px, never wraps on mobile!) */}
+      <header className="relative z-20 shrink-0 h-12 px-2.5 sm:px-4 bg-black/30 backdrop-blur-md border-b border-white/15 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onExit();
+            }}
+            className="btn-3d inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 font-black text-xs border border-white/20 cursor-pointer shrink-0"
+            aria-label="返回大厅"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">大厅</span>
+          </button>
 
-            <div className={`px-3 py-1 rounded-xl border text-xs font-black ${themeCfg.headerPillClass}`}>
-              🃏 {state.config.deckCount} 盒 · 第 {state.turnCount}/{state.maxTurns} 回合
-              {state.targetCardsToWin ? ` · 满 ${state.targetCardsToWin} 张夺冠` : ''}
-            </div>
-          </div>
-
-          {/* Live Theme Switcher */}
-          <div className="flex items-center gap-1 bg-black/25 p-1 rounded-2xl border border-white/20">
+          {/* Compact Live Theme Pill */}
+          <div className="flex items-center gap-0.5 bg-black/30 p-0.5 rounded-xl border border-white/15 shrink-0">
             {THEME_LIST.map((t) => {
               const active = state.config.theme === t.id;
               return (
@@ -401,283 +395,244 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => handleSwitchThemeLive(t.id)}
-                  className={`px-2.5 py-1 rounded-xl text-xs font-black cursor-pointer transition ${
-                    active ? 'bg-white text-slate-900 shadow-sm' : 'text-white/85 hover:text-white'
+                  className={`px-2 py-1 rounded-lg text-xs font-black cursor-pointer transition ${
+                    active ? 'bg-white text-slate-900 shadow-xs' : 'text-white/75 hover:text-white'
                   }`}
+                  title={t.name}
                 >
-                  {t.badgeEmoji} <span className="hidden sm:inline">{t.shortName}</span>
+                  {t.badgeEmoji}
+                  <span className="hidden md:inline ml-1">{t.shortName}</span>
                 </button>
               );
             })}
           </div>
+        </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setShowRules(true);
-              }}
-              className="btn-3d p-2 rounded-xl bg-white/20 hover:bg-white/30 border border-white/20 cursor-pointer"
-              title="玩法说明"
-              aria-label="玩法说明"
-            >
-              <BookOpen className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setShowSetup(true);
-              }}
-              className="btn-3d p-2 rounded-xl bg-white/20 hover:bg-white/30 border border-white/20 cursor-pointer"
-              title="切换人数、盒数与主题"
-              aria-label="切换人数、盒数与主题"
-            >
-              <Settings2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleSound}
-              className="btn-3d p-2 rounded-xl bg-white/20 hover:bg-white/30 border border-white/20 cursor-pointer"
-              title={soundEnabled ? '关闭音效' : '开启音效'}
-              aria-label={soundEnabled ? '关闭音效' : '开启音效'}
-            >
-              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 opacity-70" />}
-            </button>
-          </div>
+        {/* Center Match Info */}
+        <div
+          className={`px-2.5 py-1 rounded-xl border text-[11px] sm:text-xs font-black truncate ${themeCfg.headerPillClass}`}
+        >
+          {state.config.deckCount}盒 · {state.turnCount}/{state.maxTurns}回
+          {state.targetCardsToWin ? ` · 满${state.targetCardsToWin}胜` : ''}
+        </div>
+
+        {/* Right Utility Icons */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowRules(true);
+            }}
+            className="btn-3d w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 flex items-center justify-center cursor-pointer"
+            title="玩法说明"
+            aria-label="玩法说明"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowSetup(true);
+            }}
+            className="btn-3d w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 flex items-center justify-center cursor-pointer"
+            title="修改设置"
+            aria-label="修改设置"
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleSound}
+            className="btn-3d w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 flex items-center justify-center cursor-pointer"
+            title={soundEnabled ? '关闭音效' : '开启音效'}
+            aria-label={soundEnabled ? '关闭音效' : '开启音效'}
+          >
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5 opacity-60" />}
+          </button>
         </div>
       </header>
 
-      {/* Main Arena */}
-      <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-3 sm:px-5 py-3 flex flex-col justify-between gap-3">
-        {/* Opponents Row */}
-        <section
-          className={`grid gap-2.5 sm:gap-3 ${
-            opponents.length === 1
-              ? 'grid-cols-1 max-w-md mx-auto w-full'
-              : opponents.length === 2
-                ? 'grid-cols-2'
-                : 'grid-cols-3'
-          }`}
+      {/* Main Fixed Left-Right Split Arena (Strictly fits 100dvh, zero vertical push!) */}
+      <main className="relative z-10 flex-1 min-h-0 max-w-6xl w-full mx-auto p-2 sm:p-4 flex gap-2 sm:gap-4 overflow-hidden">
+        {/* ================= LEFT COLUMN: Players, Event Feed & Pinned Maruko Controls ================= */}
+        <aside
+          className={`w-[45%] min-w-[164px] max-w-[340px] shrink-0 rounded-3xl border ${themeCfg.sidebarBgClass} backdrop-blur-md p-2 sm:p-3 flex flex-col justify-between gap-2 min-h-0 shadow-2xl`}
         >
-          {opponents.map((opp, idx) => {
-            const playerIndex = idx + 1;
-            const isActive = state.phase === 'playing' && state.currentPlayerIndex === playerIndex;
-            const isCollecting = state.pendingCollect?.playerId === opp.id;
-            const isBumped = bumpedPlayerId === opp.id;
-            const showHaul = haulPopup?.playerId === opp.id;
-            const progressPct = state.targetCardsToWin
-              ? Math.min(100, Math.round((opp.hand.length / state.targetCardsToWin) * 100))
-              : Math.min(100, Math.round((opp.hand.length / totalDeckCards) * 100));
+          {/* 1. Opponents Vertical Roster (Full readable names, zero squishing!) */}
+          <div className="flex flex-col gap-1.5 sm:gap-2 overflow-y-auto pr-0.5">
+            {opponents.map((opp, idx) => {
+              const playerIndex = idx + 1;
+              const isActive = state.phase === 'playing' && state.currentPlayerIndex === playerIndex;
+              const isCollecting = state.pendingCollect?.playerId === opp.id;
+              const isBumped = bumpedPlayerId === opp.id;
+              const showHaul = haulPopup?.playerId === opp.id;
+              const progressPct = state.targetCardsToWin
+                ? Math.min(100, Math.round((opp.hand.length / state.targetCardsToWin) * 100))
+                : Math.min(100, Math.round((opp.hand.length / totalDeckCards) * 100));
 
-            return (
-              <div
-                key={opp.id}
-                ref={(el) => {
-                  playerSeatRefs.current[opp.id] = el;
-                }}
-                className={`relative rounded-3xl p-2.5 sm:p-3.5 border-2 transition backdrop-blur-md ${
-                  isCollecting
-                    ? 'bg-amber-400/50 border-yellow-200 shadow-[0_0_32px_rgba(253,224,71,0.8)] scale-[1.04] z-20'
-                    : isActive
-                      ? 'bg-white/25 border-yellow-300 shadow-xl'
-                      : opp.eliminated
-                        ? 'bg-black/30 border-white/10 opacity-55'
-                        : 'bg-black/25 border-white/20'
-                }`}
-              >
-                {/* Collector active pill */}
-                {isCollecting && (
-                  <div className="animate-stamp-pop absolute -bottom-3 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[11px] font-black shadow-lg border-2 border-white">
-                    🧲 正在收牌 +{state.pendingCollect?.collectedCount}！
-                  </div>
-                )}
-
-                {/* Floating +N Haul Popup */}
-                {showHaul && haulPopup && (
-                  <div className="animate-haul-pop pointer-events-none absolute -bottom-2 right-3 z-30 px-3 py-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 font-black text-base shadow-xl border-2 border-white">
-                    +{haulPopup.count} 张！🎉
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div
-                      className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/25 border border-white/30 flex items-center justify-center text-xl sm:text-2xl shrink-0 shadow-sm ${
-                        isBumped ? 'animate-deck-bump' : ''
-                      }`}
-                    >
-                      {opp.avatarEmoji}
+              return (
+                <div
+                  key={opp.id}
+                  ref={(el) => {
+                    playerSeatRefs.current[opp.id] = el;
+                  }}
+                  className={`relative rounded-2xl p-2 sm:p-2.5 border-2 transition-all ${
+                    isCollecting
+                      ? 'bg-amber-400/35 border-yellow-300 shadow-[0_0_20px_rgba(253,224,71,0.6)] scale-[1.02]'
+                      : isActive
+                        ? 'bg-white/18 border-amber-300/90 shadow-md'
+                        : opp.eliminated
+                          ? 'bg-black/30 border-white/10 opacity-50'
+                          : 'bg-white/8 border-white/12'
+                  }`}
+                >
+                  {/* Floating +N Haul Popup right on opponent card */}
+                  {showHaul && haulPopup && (
+                    <div className="animate-haul-pop pointer-events-none absolute -top-2 right-2 z-30 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 font-black text-xs sm:text-sm shadow-xl border-2 border-white">
+                      +{haulPopup.count} 张！🎉
                     </div>
-                    <div className="min-w-0">
-                      <div className="font-black text-xs sm:text-base truncate flex items-center gap-1">
-                        <span className="truncate">{opp.name}</span>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <div className={`shrink-0 ${isBumped ? 'animate-deck-bump' : ''}`}>
+                      <CharacterAvatar
+                        id={opp.id}
+                        name={opp.name}
+                        className="w-9 h-9 sm:w-11 sm:h-11 drop-shadow-sm"
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-black text-xs sm:text-sm text-white truncate">
+                          {opp.name}
+                        </span>
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded-lg text-[11px] sm:text-xs font-black ${
+                            isCollecting
+                              ? 'bg-yellow-300 text-slate-950'
+                              : 'bg-black/35 text-amber-200'
+                          }`}
+                        >
+                          {opp.hand.length}张
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 mt-0.5">
+                        <span className="text-[10px] sm:text-[11px] text-white/75 truncate">
+                          {isCollecting
+                            ? `🧲 收牌 +${state.pendingCollect?.collectedCount}！`
+                            : opp.eliminated
+                              ? '已出完'
+                              : opp.lastLine}
+                        </span>
                         {isActive && (
-                          <span className="hidden sm:inline px-2 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow-xs shrink-0">
-                            出牌
-                          </span>
-                        )}
-                        {opp.eliminated && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-slate-900/70 text-white text-[10px] shrink-0">
-                            出完
-                          </span>
+                          <span className="shrink-0 w-2 h-2 rounded-full bg-yellow-300 animate-ping" />
                         )}
                       </div>
-                      <div className="text-[11px] sm:text-xs text-white/90 truncate">{opp.lastLine}</div>
+
+                      <div className="mt-1.5 h-1.5 rounded-full bg-black/35 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-amber-300 to-yellow-100 transition-all duration-500"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
                     </div>
                   </div>
 
-                  <div className={`text-right shrink-0 ${isBumped ? 'animate-deck-bump' : ''}`}>
-                    <div className="text-lg sm:text-2xl font-black leading-none text-amber-200">
-                      {opp.hand.length}
-                    </div>
-                    <div className="text-[10px] font-bold text-white/80">张</div>
-                  </div>
-                </div>
-
-                {/* Progress bar */}
-                <div className="mt-2 h-1.5 sm:h-2 rounded-full bg-black/30 overflow-hidden border border-white/10">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-300 to-yellow-100 transition-all duration-500"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-
-                {/* Local 2P Play Button for Player 2 */}
-                {state.config.mode === 'local2p' && idx === 0 && (
-                  <button
-                    type="button"
-                    disabled={!isP2Turn}
-                    onClick={triggerPlayCard}
-                    className={`btn-3d mt-2.5 w-full py-2.5 rounded-2xl font-black text-sm border-b-4 ${
-                      isP2Turn
-                        ? `${themeCfg.primaryBtnClass} border-amber-700/50 shadow-lg cursor-pointer`
-                        : 'bg-white/15 border-transparent text-white/50 cursor-not-allowed'
-                    }`}
-                  >
-                    {isP2Turn ? `👆 ${opp.name} 点这里出牌！` : '等待 1 号玩家出牌...'}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </section>
-
-        {/* Center FreeCell Vertical Cascade Arena */}
-        <section
-          className={`relative rounded-[2rem] border-2 ${themeCfg.trackBgClass} backdrop-blur-xs p-3 sm:p-5 flex flex-col justify-between min-h-[280px] sm:min-h-[340px] shadow-[inset_0_4px_24px_rgba(0,0,0,0.28)]`}
-        >
-          {/* Status Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/30 border border-white/15 text-xs sm:text-sm font-black text-amber-100 shadow-xs">
-              <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>{state.lastEventMessage}</span>
-            </div>
-            <span className="px-2.5 py-1 rounded-full bg-white/15 text-xs font-black text-white">
-              桌面接龙：{state.track.length} 张
-            </span>
-          </div>
-
-          {/* Dramatic Collector Spotlight Banner showing WHO took the cards! */}
-          {state.phase === 'resolving_collect' && state.pendingCollect && collector && (
-            <div className="pointer-events-none sticky top-2 z-30 flex justify-center px-3 mb-2">
-              <div className="animate-stamp-pop px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-300 text-slate-950 font-black text-sm sm:text-lg shadow-[0_12px_30px_rgba(0,0,0,0.4)] border-4 border-white flex items-center gap-2">
-                <span className="text-xl sm:text-2xl">{collector.avatarEmoji}</span>
-                <span>
-                  {collector.name}{' '}
-                  {state.pendingCollect.reason === 'joker'
-                    ? `打出${state.pendingCollect.matchedRankLabel}通吃`
-                    : `匹配「${state.pendingCollect.matchedRankLabel}」`}
-                  ，收走 {state.pendingCollect.collectedCount} 张牌！
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* FreeCell Vertical Overlapping Columns */}
-          <div className="flex-1 flex items-start justify-center overflow-x-auto">
-            <SolitaireTrack
-              track={state.track}
-              theme={state.config.theme}
-              pendingCollect={state.pendingCollect}
-              collectStage={collectStage}
-              impactKey={impactKey}
-              registerCardEl={registerCardEl}
-              nextSlotRef={nextSlotRef}
-            />
-          </div>
-        </section>
-
-        {/* Bottom Human Player Dock */}
-        <section
-          ref={(el) => {
-            playerSeatRefs.current[humanPlayer.id] = el;
-          }}
-          className={`relative rounded-[2rem] p-3.5 sm:p-4 border-2 transition backdrop-blur-md ${
-            state.pendingCollect?.playerId === humanPlayer.id
-              ? 'bg-amber-400/50 border-yellow-200 shadow-[0_0_36px_rgba(253,224,71,0.75)]'
-              : isP1Turn
-                ? 'bg-white/25 border-yellow-300 shadow-2xl'
-                : 'bg-black/25 border-white/20'
-          }`}
-        >
-          {/* Collector active pill for Human Player */}
-          {state.pendingCollect?.playerId === humanPlayer.id && (
-            <div className="animate-stamp-pop absolute -top-4 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-3.5 py-1 rounded-full bg-yellow-300 text-slate-950 text-xs font-black shadow-lg border-2 border-white">
-              🧲 {humanPlayer.name} 正在收走 +{state.pendingCollect.collectedCount} 张牌！
-            </div>
-          )}
-
-          {/* Floating +N Haul Popup for Human Player */}
-          {haulPopup?.playerId === humanPlayer.id && (
-            <div className="animate-haul-pop pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 font-black text-lg shadow-2xl border-2 border-white">
-              +{haulPopup.count} 张收入囊中！🎉
-            </div>
-          )}
-
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3.5">
-            {/* Player Info + Tactile 3D Card Deck */}
-            <div className="flex items-center gap-4 w-full sm:w-auto">
-              <button
-                type="button"
-                disabled={!isP1Turn}
-                onClick={triggerPlayCard}
-                className={`relative shrink-0 transition ${
-                  bumpedPlayerId === humanPlayer.id ? 'animate-deck-bump' : ''
-                } ${
-                  isP1Turn
-                    ? 'cursor-pointer hover:-translate-y-2 active:scale-95'
-                    : 'cursor-default opacity-85'
-                }`}
-                aria-label="点击牌堆出牌"
-              >
-                {humanPlayer.hand.length > 6 && (
-                  <div className="absolute top-2 left-2 w-16 h-23 sm:w-18 sm:h-26 rounded-xl bg-black/45" />
-                )}
-                {humanPlayer.hand.length > 2 && (
-                  <div className="absolute top-1 left-1 w-16 h-23 sm:w-18 sm:h-26 rounded-xl bg-black/30" />
-                )}
-                <PlayingCard faceDown theme={state.config.theme} size="xs" />
-                <span className="absolute -bottom-2 -right-2 px-2.5 py-0.5 rounded-full bg-amber-300 text-slate-950 font-black text-xs shadow-lg border-2 border-white">
-                  {humanPlayer.hand.length}张
-                </span>
-              </button>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-2xl">{humanPlayer.avatarEmoji}</span>
-                  <span className="text-lg sm:text-xl font-black">{humanPlayer.name}</span>
-                  {isP1Turn && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-xs font-black animate-bounce shadow-sm">
-                      轮到你啦！
-                    </span>
+                  {/* Local 2P Play Button for Player 2 */}
+                  {state.config.mode === 'local2p' && idx === 0 && (
+                    <button
+                      type="button"
+                      disabled={!isP2Turn}
+                      onClick={triggerPlayCard}
+                      className={`btn-3d mt-2 w-full py-2.5 rounded-xl font-black text-xs sm:text-sm border-b-4 ${
+                        isP2Turn
+                          ? `${themeCfg.primaryBtnClass} shadow-lg cursor-pointer`
+                          : 'bg-white/10 border-transparent text-white/45 cursor-not-allowed'
+                      }`}
+                    >
+                      {isP2Turn ? `🎴 ${opp.name} 出牌！` : '等待对方出牌...'}
+                    </button>
                   )}
                 </div>
-                <p className="text-xs sm:text-sm text-white/90 mt-0.5 font-medium">
-                  {humanPlayer.lastLine}
-                </p>
-                <div className="mt-2 h-2.5 w-full max-w-xs rounded-full bg-black/30 overflow-hidden border border-white/15">
+              );
+            })}
+          </div>
+
+          {/* 2. Live Broadcast / Collector Spotlight Box */}
+          <div
+            className={`shrink-0 rounded-2xl px-2.5 py-2 border transition-all ${
+              state.phase === 'resolving_collect' && collector
+                ? 'bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-300 border-white text-slate-950 shadow-lg animate-stamp-pop'
+                : 'bg-black/30 border-white/15 text-amber-100'
+            }`}
+          >
+            <div className="flex items-center gap-1.5">
+              <Sparkles
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  state.phase === 'resolving_collect' ? 'text-rose-600' : 'text-amber-300'
+                }`}
+              />
+              <p className="text-[11px] sm:text-xs font-black leading-snug line-clamp-2">
+                {state.phase === 'resolving_collect' && state.pendingCollect && collector
+                  ? `${collector.name} 命中「${state.pendingCollect.matchedRankLabel}」，收走 ${state.pendingCollect.collectedCount} 张牌！`
+                  : state.lastEventMessage}
+              </p>
+            </div>
+          </div>
+
+          {/* 3. Pinned Bottom Human Player Hero Dock (NEVER pushed off-screen!) */}
+          <section
+            ref={(el) => {
+              playerSeatRefs.current[humanPlayer.id] = el;
+            }}
+            className={`relative shrink-0 rounded-2xl p-2.5 sm:p-3 border-2 transition-all ${
+              state.pendingCollect?.playerId === humanPlayer.id
+                ? 'bg-amber-400/40 border-yellow-200 shadow-[0_0_28px_rgba(253,224,71,0.75)]'
+                : isP1Turn
+                  ? 'bg-white/18 border-yellow-300 shadow-[0_0_20px_rgba(253,224,71,0.35)]'
+                  : 'bg-white/8 border-white/15'
+            }`}
+          >
+            {/* Floating +N Haul Popup for Maruko */}
+            {haulPopup?.playerId === humanPlayer.id && (
+              <div className="animate-haul-pop pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-3 py-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-slate-950 font-black text-sm shadow-2xl border-2 border-white">
+                +{haulPopup.count} 张收入囊中！🎉
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <div className={`relative shrink-0 ${bumpedPlayerId === humanPlayer.id ? 'animate-deck-bump' : ''}`}>
+                <CharacterAvatar
+                  id={humanPlayer.id}
+                  name={humanPlayer.name}
+                  className="w-11 h-11 sm:w-12 sm:h-12 drop-shadow-md"
+                />
+                {isP1Turn && (
+                  <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-yellow-300 border-2 border-white animate-bounce" />
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-black text-sm sm:text-base text-white truncate">
+                    {humanPlayer.name}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-amber-300 text-slate-950 font-black text-xs shadow-xs shrink-0">
+                    {humanPlayer.hand.length}张
+                  </span>
+                </div>
+                <div className="text-[10px] sm:text-xs font-bold text-amber-100/90 mt-0.5 truncate">
+                  {state.pendingCollect?.playerId === humanPlayer.id
+                    ? `🧲 收牌 +${state.pendingCollect.collectedCount}！`
+                    : isP1Turn
+                      ? '✨ 轮到你出牌啦！'
+                      : humanPlayer.lastLine}
+                </div>
+                <div className="mt-1.5 h-2 rounded-full bg-black/35 overflow-hidden border border-white/10">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-pink-300 via-amber-300 to-yellow-200 transition-all duration-500"
                     style={{
@@ -692,25 +647,30 @@ export const TractorGame: React.FC<TractorGameProps> = ({
               </div>
             </div>
 
-            {/* Big 3D Play Action Button */}
-            <div className="w-full sm:w-auto flex items-center gap-2.5">
+            {/* Pinned Mini Deck + Big Glossy 3D Play Button */}
+            <div className="mt-2.5 flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 disabled={!isP1Turn}
                 onClick={triggerPlayCard}
-                className={`btn-3d flex-1 sm:flex-none px-7 py-4 rounded-2xl font-black text-lg border-b-[5px] shadow-xl ${
+                className={`btn-3d flex-1 py-3 sm:py-3.5 px-2 rounded-xl font-black text-sm sm:text-base border-b-4 shadow-xl flex items-center justify-center gap-1.5 ${
                   isP1Turn
-                    ? `${themeCfg.primaryBtnClass} border-amber-700/60 cursor-pointer`
-                    : 'bg-white/15 border-transparent text-white/60 cursor-not-allowed'
+                    ? `${themeCfg.primaryBtnClass} cursor-pointer`
+                    : 'bg-white/12 border-transparent text-white/55 cursor-not-allowed'
                 }`}
               >
-                {state.phase === 'resolving_collect' && collector
-                  ? collectStage === 'flying'
-                    ? `🚀 飞入 ${collector.name} 牌堆...`
-                    : `✨ ${collector.name} 收牌中...`
-                  : isP1Turn
-                    ? '🎴 出一张牌！（空格）'
-                    : `⏳ 等待 ${currentPlayer?.name ?? ''}...`}
+                {state.phase === 'resolving_collect' && collector ? (
+                  <span className="truncate text-xs sm:text-sm">
+                    {collectStage === 'flying' ? `🚀 飞向${collector.name}` : `✨ ${collector.name}收牌`}
+                  </span>
+                ) : isP1Turn ? (
+                  <>
+                    <span>🎴 出牌！</span>
+                    <span className="hidden md:inline text-xs opacity-75">(空格)</span>
+                  </>
+                ) : (
+                  <span className="truncate text-xs sm:text-sm">等 {currentPlayer?.name}</span>
+                )}
               </button>
 
               <button
@@ -719,13 +679,69 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                   soundEngine.playClick();
                   startNewGame(state.config);
                 }}
-                className="btn-3d p-4 rounded-2xl bg-white/20 hover:bg-white/30 text-white border border-white/25 border-b-4 cursor-pointer"
+                className="btn-3d w-10 h-11 sm:w-11 sm:h-12 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 border-b-4 flex items-center justify-center shrink-0 cursor-pointer"
                 title="重新发牌"
                 aria-label="重新发牌"
               >
-                <RotateCcw className="w-5 h-5" />
+                <RotateCcw className="w-4 h-4" />
               </button>
             </div>
+          </section>
+        </aside>
+
+        {/* ================= RIGHT COLUMN: Dedicated Luxury FreeCell Card Board ================= */}
+        <section
+          className={`relative flex-1 min-w-0 rounded-3xl border-2 ${themeCfg.boardBgClass} shadow-[inset_0_4px_30px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden`}
+        >
+          {/* Decorative Corner Gold Trim */}
+          <div className="pointer-events-none absolute inset-2 rounded-2xl border border-amber-200/20 z-0" />
+
+          {/* Subtle Theme Watermark centered on Felt */}
+          {state.config.theme === 'sakura' && (
+            <svg
+              viewBox="0 0 260 260"
+              className="pointer-events-none animate-slow-spin absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 opacity-[0.09] z-0"
+              aria-hidden="true"
+            >
+              <circle cx="130" cy="130" r="112" fill="none" stroke="#fef08a" strokeWidth="2.5" strokeDasharray="10 7" />
+              <circle cx="130" cy="130" r="88" fill="none" stroke="#fbcfe8" strokeWidth="1.5" />
+              <polygon points="130,22 148,104 238,130 148,156 130,238 112,156 22,130 112,104" fill="none" stroke="#fef08a" strokeWidth="2" />
+            </svg>
+          )}
+          {state.config.theme === 'pokemon' && (
+            <svg
+              viewBox="0 0 260 260"
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-60 h-60 opacity-[0.09] z-0"
+              aria-hidden="true"
+            >
+              <circle cx="130" cy="130" r="105" fill="none" stroke="#ffffff" strokeWidth="7" />
+              <line x1="20" y1="130" x2="240" y2="130" stroke="#ffffff" strokeWidth="7" />
+              <circle cx="130" cy="130" r="30" fill="none" stroke="#ffffff" strokeWidth="7" />
+            </svg>
+          )}
+
+          {/* Board Header Bar */}
+          <div className="relative z-10 shrink-0 px-3 py-2 bg-black/20 border-b border-white/10 flex items-center justify-between gap-2">
+            <span className="text-xs sm:text-sm font-black text-amber-100 flex items-center gap-1.5">
+              <span>{themeCfg.badgeEmoji}</span>
+              <span>接龙牌桌</span>
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-black text-white">
+              场上 {state.track.length} 张
+            </span>
+          </div>
+
+          {/* Dedicated Vertical FreeCell Area (items-start guarantees top card #1 is NEVER clipped!) */}
+          <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-1.5 sm:px-3 pt-3 pb-4">
+            <SolitaireTrack
+              track={state.track}
+              theme={state.config.theme}
+              pendingCollect={state.pendingCollect}
+              collectStage={collectStage}
+              impactKey={impactKey}
+              registerCardEl={registerCardEl}
+              nextSlotRef={nextSlotRef}
+            />
           </div>
         </section>
       </main>
@@ -739,11 +755,11 @@ export const TractorGame: React.FC<TractorGameProps> = ({
 
       {/* Victory Overlay */}
       {state.phase === 'finished' && winner && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
           <div className="animate-pop-in w-full max-w-md rounded-[2rem] bg-white text-slate-800 shadow-2xl border-4 border-amber-300 overflow-hidden text-center">
             <div className="bg-gradient-to-r from-amber-400 via-pink-400 to-rose-400 p-6 text-white">
-              <div className="w-18 h-18 mx-auto rounded-3xl bg-white/25 border-2 border-white/50 flex items-center justify-center text-4xl mb-2 shadow-inner">
-                {winner.avatarEmoji}
+              <div className="w-20 h-20 mx-auto mb-2 drop-shadow-lg">
+                <CharacterAvatar id={winner.id} name={winner.name} className="w-20 h-20" />
               </div>
               <div className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-black/20 text-xs font-black mb-1">
                 <Trophy className="w-3.5 h-3.5 text-yellow-200" />
@@ -781,13 +797,15 @@ export const TractorGame: React.FC<TractorGameProps> = ({
                   .map((p, i) => (
                     <div
                       key={p.id}
-                      className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-100 text-sm"
+                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-100 text-sm"
                     >
-                      <span className="font-black">
-                        {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '🏅'} {p.avatarEmoji} {p.name}
+                      <span className="font-black flex items-center gap-2">
+                        <span>{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '🏅'}</span>
+                        <CharacterAvatar id={p.id} name={p.name} className="w-6 h-6" />
+                        <span>{p.name}</span>
                       </span>
                       <span className="font-black text-slate-700">
-                        手牌 {p.hand.length} 张 · 收 {p.totalCollected} 张
+                        {p.hand.length} 张 · 收 {p.totalCollected}
                       </span>
                     </div>
                   ))}
