@@ -2,14 +2,25 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { HubHome } from './components/HubHome';
 import { StickerDrawer } from './components/StickerDrawer';
 import { soundEngine } from './core/sound';
-import { loadProgress, recordMatchResult, saveProgress } from './core/storage';
+import {
+  loadProgress,
+  recordArcadeReward,
+  recordMatchResult,
+  saveProgress,
+  type ArcadeRewardInput,
+} from './core/storage';
 import type { CardThemeId, PlayerProgress } from './core/types';
+import { BubbleGame } from './games/bubble/BubbleGame';
+import { MemoryGame } from './games/memory/MemoryGame';
+import { TetrisGame } from './games/tetris/TetrisGame';
 import { TractorGame } from './games/tractor/TractorGame';
 
 export const App: React.FC = () => {
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
-  const [selectedTheme, setSelectedTheme] = useState<CardThemeId>(() => loadProgress().favoriteTheme);
+  const [selectedTheme, setSelectedTheme] = useState<CardThemeId>(
+    () => loadProgress().favoriteTheme
+  );
   const [stickersOpen, setStickersOpen] = useState(false);
 
   useEffect(() => {
@@ -43,6 +54,13 @@ export const App: React.FC = () => {
     []
   );
 
+  const handleArcadeReward = useCallback((input: ArcadeRewardInput) => {
+    const latest = loadProgress();
+    const res = recordArcadeReward(latest, input);
+    setProgress(res.next);
+    return { newlyUnlocked: res.newlyUnlocked, earnedStars: res.earnedStars };
+  }, []);
+
   if (activeGameId === 'tractor') {
     return (
       <TractorGame
@@ -52,6 +70,40 @@ export const App: React.FC = () => {
         onToggleSound={handleToggleSound}
         onExit={() => setActiveGameId(null)}
         onMatchFinish={handleMatchFinish}
+      />
+    );
+  }
+
+  if (activeGameId === 'tetris') {
+    return (
+      <TetrisGame
+        soundEnabled={progress.soundEnabled}
+        onToggleSound={handleToggleSound}
+        onExit={() => setActiveGameId(null)}
+        onFinishReward={handleArcadeReward}
+      />
+    );
+  }
+
+  if (activeGameId === 'bubble') {
+    return (
+      <BubbleGame
+        soundEnabled={progress.soundEnabled}
+        onToggleSound={handleToggleSound}
+        onExit={() => setActiveGameId(null)}
+        onFinishReward={handleArcadeReward}
+      />
+    );
+  }
+
+  if (activeGameId === 'memory') {
+    return (
+      <MemoryGame
+        initialTheme={selectedTheme}
+        soundEnabled={progress.soundEnabled}
+        onToggleSound={handleToggleSound}
+        onExit={() => setActiveGameId(null)}
+        onFinishReward={handleArcadeReward}
       />
     );
   }

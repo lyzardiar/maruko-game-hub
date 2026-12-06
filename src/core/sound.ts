@@ -11,7 +11,9 @@ class SoundEngine {
   private getContext(): AudioContext | null {
     if (!this.enabled || typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
@@ -70,6 +72,35 @@ class SoundEngine {
     notes.forEach((freq, idx) => {
       this.playTone(freq, 0.16, 'sine', 0.14, idx * 0.055);
     });
+  }
+
+  playMove(): void {
+    this.playTone(340, 0.04, 'triangle', 0.07);
+  }
+
+  playRotate(): void {
+    this.playTone(480, 0.055, 'sine', 0.1);
+    this.playTone(640, 0.055, 'sine', 0.08, 0.025);
+  }
+
+  playDrop(): void {
+    this.playTone(220, 0.08, 'triangle', 0.14);
+  }
+
+  playLineClear(lines: number): void {
+    const scale = lines >= 4 ? [523, 659, 784, 1046, 1318] : [523, 659, 880];
+    scale.forEach((f, idx) => this.playTone(f, 0.14, 'triangle', 0.15, idx * 0.06));
+  }
+
+  playShoot(): void {
+    this.playTone(360, 0.06, 'sine', 0.1, 0);
+    this.playTone(540, 0.06, 'sine', 0.09, 0.03);
+  }
+
+  playPop(combo = 1): void {
+    const base = Math.min(1100, 480 + combo * 70);
+    this.playTone(base, 0.09, 'sine', 0.15, 0);
+    this.playTone(base * 1.25, 0.08, 'triangle', 0.11, 0.04);
   }
 
   playWin(): void {

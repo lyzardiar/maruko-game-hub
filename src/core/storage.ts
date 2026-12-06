@@ -15,14 +15,35 @@ export const STICKER_CATALOG: StickerBadge[] = [
     name: '闪亮小冠军',
     emoji: '👑',
     description: '赢得了第一场游戏胜利！',
-    unlockHint: '赢得 1 局比赛',
+    unlockHint: '赢得 1 局拖拉机',
   },
   {
     id: 'big-haul',
     name: '超级大丰收',
     emoji: '🌟',
-    description: '一次收走 8 张或以上的牌！',
-    unlockHint: '单次收牌 ≥ 8 张',
+    description: '单次收走 8 张或以上的牌！',
+    unlockHint: '拖拉机单次收牌 ≥ 8 张',
+  },
+  {
+    id: 'tetris-builder',
+    name: '方块小建筑师',
+    emoji: '🧱',
+    description: '在糖果俄罗斯方块中消除了 5 行以上！',
+    unlockHint: '俄罗斯方块单局消行 ≥ 5',
+  },
+  {
+    id: 'bubble-shooter',
+    name: '泡泡神射手',
+    emoji: '🫧',
+    description: '在彩虹泡泡龙中拿到 300 分以上！',
+    unlockHint: '泡泡龙单局得分 ≥ 300',
+  },
+  {
+    id: 'memory-master',
+    name: '超级记忆王',
+    emoji: '🎴',
+    description: '成功通关一局萌宠记忆翻翻乐！',
+    unlockHint: '完成 1 局记忆翻翻乐',
   },
   {
     id: 'pokemon-fan',
@@ -39,18 +60,11 @@ export const STICKER_CATALOG: StickerBadge[] = [
     unlockHint: '用百变小樱主题玩 1 局',
   },
   {
-    id: 'classic-fan',
-    name: '皇家扑克手',
-    emoji: '♠️',
-    description: '使用“经典扑克”主题完成对局！',
-    unlockHint: '用经典主题玩 1 局',
-  },
-  {
     id: 'star-collector',
     name: '星星收藏家',
     emoji: '🏆',
-    description: '累计获得 10 颗快乐小星星！',
-    unlockHint: '累计攒够 10 颗星',
+    description: '累计获得 15 颗快乐小星星！',
+    unlockHint: '累计攒够 15 颗星',
   },
 ];
 
@@ -121,8 +135,7 @@ export function recordMatchResult(
   tryUnlock('big-haul', nextBiggestHaul >= 8);
   tryUnlock('pokemon-fan', outcome.theme === 'pokemon');
   tryUnlock('sakura-fan', outcome.theme === 'sakura');
-  tryUnlock('classic-fan', outcome.theme === 'classic');
-  tryUnlock('star-collector', nextStars >= 10);
+  tryUnlock('star-collector', nextStars >= 15);
 
   const next: PlayerProgress = {
     ...current,
@@ -138,4 +151,45 @@ export function recordMatchResult(
 
   const newlyUnlocked = STICKER_CATALOG.filter((s) => newlyUnlockedIds.includes(s.id));
   return { next, newlyUnlocked, earnedStars };
+}
+
+export interface ArcadeRewardInput {
+  earnedStars: number;
+  won?: boolean;
+  stickerId?: string;
+}
+
+export function recordArcadeReward(
+  current: PlayerProgress,
+  input: ArcadeRewardInput
+): { next: PlayerProgress; newlyUnlocked: StickerBadge[]; earnedStars: number } {
+  const starsToAdd = Math.max(0, input.earnedStars);
+  const nextStars = current.stars + starsToAdd;
+  const unlocked = new Set(current.unlockedStickers);
+  const newlyUnlockedIds: string[] = [];
+
+  const tryUnlock = (id: string, condition: boolean) => {
+    if (condition && !unlocked.has(id)) {
+      unlocked.add(id);
+      newlyUnlockedIds.push(id);
+    }
+  };
+
+  if (input.stickerId) {
+    tryUnlock(input.stickerId, true);
+  }
+  tryUnlock('star-collector', nextStars >= 15);
+
+  const next: PlayerProgress = {
+    ...current,
+    stars: nextStars,
+    gamesPlayed: current.gamesPlayed + 1,
+    gamesWon: current.gamesWon + (input.won ? 1 : 0),
+    unlockedStickers: Array.from(unlocked),
+  };
+
+  saveProgress(next);
+
+  const newlyUnlocked = STICKER_CATALOG.filter((s) => newlyUnlockedIds.includes(s.id));
+  return { next, newlyUnlocked, earnedStars: starsToAdd };
 }
