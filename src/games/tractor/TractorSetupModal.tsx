@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Sparkles, Users, Bot, Zap, Play, Check } from 'lucide-react';
 import type { CardThemeId } from '../../core/types';
 import { THEME_LIST } from '../../themes/cardThemes';
-import { CardBackSvg } from '../../themes/ThemeSvgArt';
+import { PlayingCard } from './PlayingCard';
 import type { GameMode, RulePreset, TractorConfig } from './engine';
 import { soundEngine } from '../../core/sound';
 
@@ -36,14 +36,14 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-rose-50 via-amber-50/70 to-sky-50 flex items-center justify-center p-4">
-      <div className="animate-pop-in w-full max-w-2xl rounded-3xl bg-white shadow-2xl border-4 border-pink-200 overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-b from-[#ffeef6] via-[#fff7eb] to-[#eaf6ff] flex items-center justify-center p-4">
+      <div className="animate-pop-in w-full max-w-2xl rounded-[2rem] bg-white shadow-2xl border-4 border-pink-200 overflow-hidden">
         {/* Header */}
-        <div className="bg-gradient-to-r from-pink-400 via-rose-400 to-amber-400 px-6 py-5 text-white flex items-center justify-between">
+        <div className="bg-gradient-to-r from-[#ff6ba9] via-[#ff8370] to-[#ffbe4f] px-6 py-5 text-white flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-black flex items-center gap-2">🚂 纸牌拖拉机 · 开局设置</h1>
-            <p className="text-xs sm:text-sm text-white/90 mt-0.5">
-              选好你喜欢的卡牌主题和小伙伴，马上发牌！
+            <p className="text-xs sm:text-sm text-white/95 mt-0.5 font-medium">
+              选好卡牌主题和小伙伴，马上铺开接龙小火车！
             </p>
           </div>
           {onCancel && (
@@ -53,7 +53,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                 soundEngine.playClick();
                 onCancel();
               }}
-              className="px-3.5 py-1.5 rounded-xl bg-white/25 hover:bg-white/35 text-sm font-bold cursor-pointer"
+              className="btn-3d px-3.5 py-2 rounded-xl bg-white/25 hover:bg-white/35 text-sm font-black cursor-pointer border border-white/30"
             >
               返回大厅
             </button>
@@ -61,7 +61,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
         </div>
 
         <div className="p-5 sm:p-6 space-y-6">
-          {/* 1. Theme Picker */}
+          {/* 1. Theme Picker with Face-up + Back Cards */}
           <div className="space-y-2.5">
             <label className="text-sm font-black text-slate-700 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-pink-500" />
@@ -70,6 +70,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {THEME_LIST.map((item) => {
                 const selected = theme === item.id;
+                const sampleSuit = item.id === 'pokemon' ? 'spades' : 'hearts';
                 return (
                   <button
                     key={item.id}
@@ -78,21 +79,36 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                       soundEngine.playClick();
                       setTheme(item.id);
                     }}
-                    className={`relative rounded-2xl p-3 text-left border-2 transition cursor-pointer flex sm:flex-col items-center sm:items-center gap-3 sm:gap-2 ${
+                    className={`btn-3d relative rounded-2xl p-3.5 text-center border-2 transition cursor-pointer flex sm:flex-col items-center gap-3 sm:gap-2 ${
                       selected
-                        ? 'border-pink-500 bg-pink-50/80 shadow-md scale-[1.02]'
-                        : 'border-slate-200 bg-slate-50/70 hover:border-pink-300'
+                        ? 'border-pink-500 border-b-4 bg-gradient-to-b from-pink-50 to-amber-50/70 shadow-lg'
+                        : 'border-slate-200 border-b-4 bg-slate-50/70 hover:border-pink-300'
                     }`}
                   >
                     {selected && (
-                      <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-pink-500 text-white flex items-center justify-center">
+                      <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-pink-500 text-white flex items-center justify-center shadow-sm">
                         <Check className="w-3.5 h-3.5 stroke-[3]" />
                       </span>
                     )}
-                    <div className="w-14 h-20 sm:w-16 sm:h-22 shrink-0 rounded-lg shadow-sm">
-                      <CardBackSvg theme={item.id} />
+                    <div className="flex items-center -space-x-4 shrink-0 pt-1">
+                      <div className="-rotate-6">
+                        <PlayingCard faceDown theme={item.id} size="xs" />
+                      </div>
+                      <div className="rotate-6">
+                        <PlayingCard
+                          theme={item.id}
+                          size="xs"
+                          card={{
+                            id: `setup-${item.id}`,
+                            suit: sampleSuit,
+                            rank: 1,
+                            rankLabel: 'A',
+                            isJoker: false,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="sm:text-center">
+                    <div className="text-left sm:text-center">
                       <div className="font-black text-sm text-slate-800">
                         {item.badgeEmoji} {item.name}
                       </div>
@@ -110,14 +126,14 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <span className="text-sm font-black text-slate-700 block">第二步：对战模式</span>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playClick();
                     setMode('ai');
                   }}
-                  className={`p-3 rounded-2xl border-2 font-bold text-sm flex flex-col items-center gap-1 cursor-pointer transition ${
+                  className={`btn-3d p-3 rounded-2xl border-2 border-b-4 font-black text-sm flex flex-col items-center gap-1 cursor-pointer ${
                     mode === 'ai'
                       ? 'border-sky-500 bg-sky-50 text-sky-800'
                       : 'border-slate-200 text-slate-600 hover:border-slate-300'
@@ -125,7 +141,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                 >
                   <Bot className="w-5 h-5" />
                   <span>人机对战</span>
-                  <span className="text-[11px] font-normal opacity-75">和可爱 AI 玩</span>
+                  <span className="text-[11px] font-semibold opacity-75">和可爱 AI 玩</span>
                 </button>
                 <button
                   type="button"
@@ -133,7 +149,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                     soundEngine.playClick();
                     setMode('local2p');
                   }}
-                  className={`p-3 rounded-2xl border-2 font-bold text-sm flex flex-col items-center gap-1 cursor-pointer transition ${
+                  className={`btn-3d p-3 rounded-2xl border-2 border-b-4 font-black text-sm flex flex-col items-center gap-1 cursor-pointer ${
                     mode === 'local2p'
                       ? 'border-rose-500 bg-rose-50 text-rose-800'
                       : 'border-slate-200 text-slate-600 hover:border-slate-300'
@@ -141,14 +157,14 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                 >
                   <Users className="w-5 h-5" />
                   <span>双人亲子</span>
-                  <span className="text-[11px] font-normal opacity-75">同屏轮流按</span>
+                  <span className="text-[11px] font-semibold opacity-75">同屏轮流按</span>
                 </button>
               </div>
             </div>
 
             <div className="space-y-2">
               <span className="text-sm font-black text-slate-700 block">
-                {mode === 'ai' ? '第三步：参与人数' : '第三步：对局节奏'}
+                {mode === 'ai' ? '第三步：参与人数' : '第三步：亲子说明'}
               </span>
               {mode === 'ai' ? (
                 <div className="grid grid-cols-3 gap-2">
@@ -160,7 +176,7 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                         soundEngine.playClick();
                         setPlayerCount(cnt);
                       }}
-                      className={`py-3.5 rounded-2xl border-2 font-black text-sm cursor-pointer transition ${
+                      className={`btn-3d py-3.5 rounded-2xl border-2 border-b-4 font-black text-sm cursor-pointer ${
                         playerCount === cnt
                           ? 'border-amber-500 bg-amber-50 text-amber-800'
                           : 'border-slate-200 text-slate-600 hover:border-slate-300'
@@ -171,8 +187,8 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-200 text-xs text-rose-800 leading-relaxed">
-                  👨‍👧 双人同屏模式：上方为 2 号玩家（爸爸/妈妈），下方为 1 号玩家（{initialConfig.playerName}），轮流点击各自按钮出牌！
+                <div className="p-3 rounded-2xl bg-rose-50 border-2 border-rose-200 text-xs font-semibold text-rose-800 leading-relaxed">
+                  👨‍👧 上方为 2 号玩家（爸爸/妈妈），下方为 1 号玩家（{initialConfig.playerName}），轮流点击大按钮出牌！
                 </div>
               )}
             </div>
@@ -180,17 +196,17 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
 
           {/* 3. Pace & Magic Jokers */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2">
+            <div className="rounded-2xl bg-slate-50 border-2 border-slate-200 p-3 flex items-center justify-between gap-2">
               <div>
-                <div className="text-sm font-bold text-slate-800 flex items-center gap-1">
+                <div className="text-sm font-black text-slate-800 flex items-center gap-1">
                   <Zap className="w-4 h-4 text-amber-500" />
                   对局节奏
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] font-medium text-slate-500">
                   {rulePreset === 'quick' ? '3-5 分钟欢乐快局（推荐）' : '经典完整局（收光对手全部牌）'}
                 </div>
               </div>
-              <div className="flex rounded-xl bg-slate-200 p-1 text-xs font-bold shrink-0">
+              <div className="flex rounded-xl bg-slate-200 p-1 text-xs font-black shrink-0">
                 <button
                   type="button"
                   onClick={() => setRulePreset('quick')}
@@ -218,15 +234,15 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
                 soundEngine.playClick();
                 setIncludeJokers((v) => !v);
               }}
-              className={`rounded-2xl border p-3 flex items-center justify-between gap-2 text-left cursor-pointer transition ${
+              className={`rounded-2xl border-2 p-3 flex items-center justify-between gap-2 text-left cursor-pointer transition ${
                 includeJokers
                   ? 'bg-purple-50 border-purple-300'
                   : 'bg-slate-50 border-slate-200'
               }`}
             >
               <div>
-                <div className="text-sm font-bold text-slate-800">🃏 加入魔法大小王</div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-sm font-black text-slate-800">🃏 加入魔法大小王</div>
+                <div className="text-[11px] font-medium text-slate-500">
                   打出大王/小王可直接收走全桌牌
                 </div>
               </div>
@@ -244,10 +260,10 @@ export const TractorSetupModal: React.FC<TractorSetupModalProps> = ({
           <button
             type="button"
             onClick={handleStart}
-            className="w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 hover:from-pink-400 hover:to-amber-400 text-white font-black text-lg shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-98"
+            className="btn-3d w-full py-4 rounded-2xl bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 text-white font-black text-lg border-b-[5px] border-rose-700 shadow-xl flex items-center justify-center gap-2 cursor-pointer"
           >
             <Play className="w-6 h-6 fill-current" />
-            发牌！开始纸牌拖拉机
+            发牌！开始接龙拖拉机
           </button>
         </div>
       </div>
