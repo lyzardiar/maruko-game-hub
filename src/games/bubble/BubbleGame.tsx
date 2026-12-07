@@ -11,20 +11,22 @@ import {
 import type { StickerBadge } from '../../core/types';
 import { soundEngine } from '../../core/sound';
 import {
+  BUBBLE_BOARDS,
   BUBBLE_DIFFICULTIES,
-  BUBBLE_EVEN_COLS,
-  BUBBLE_MAX_ROWS,
   BUBBLE_PALETTE,
+  BUBBLE_SHOT_SPEED,
+  BUBBLE_SHOT_SUBSTEPS,
   countRemainingBubbles,
   createInitialBubbleGrid,
+  detectDefaultBoardSize,
   findFloatingBubbles,
   findNearestEmptyCell,
   findPopCluster,
   getBubbleCenter,
-  getColsForRow,
   pickNextShooterColor,
   pushCeilingRow,
   simulateAimTrajectory,
+  type BubbleBoardSize,
   type BubbleColor,
   type BubbleDifficulty,
   type BubbleGrid,
@@ -73,15 +75,7 @@ interface FloatingScoreText {
 }
 
 const DIFFICULTY_LIST: BubbleDifficulty[] = ['easy', 'normal', 'hard'];
-
-const CANVAS_W = 360;
-const CANVAS_H = 540;
-const PAD_X = 12;
-const PAD_Y = 12;
-const RADIUS = (CANVAS_W - PAD_X * 2) / (BUBBLE_EVEN_COLS * 2); // 21px
-const SHOOTER_X = CANVAS_W / 2;
-const SHOOTER_Y = CANVAS_H - 42;
-const DANGER_Y = PAD_Y + RADIUS + (BUBBLE_MAX_ROWS - 1) * RADIUS * Math.sqrt(3);
+const BOARD_SIZE_LIST: BubbleBoardSize[] = ['compact', 'wide'];
 
 function drawGlossyBubble(
   ctx: CanvasRenderingContext2D,
@@ -136,10 +130,20 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
   onExit,
   onFinishReward,
 }) => {
+  const arenaRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [boardSize, setBoardSize] = useState<BubbleBoardSize>(() =>
+    typeof window !== 'undefined' ? detectDefaultBoardSize(window.innerWidth) : 'wide'
+  );
+  const [canvasDisplaySize, setCanvasDisplaySize] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
   const [difficulty, setDifficulty] = useState<BubbleDifficulty>('easy');
   const [level, setLevel] = useState(1);
   const [score, setScore] = useState(0);
+  const [remainingBubbles, setRemainingBubbles] = useState(0);
   const [missCount, setMissCount] = useState(0);
   const [status, setStatus] = useState<'playing' | 'won' | 'lost'>('playing');
   const [currentColor, setCurrentColor] = useState<BubbleColor>('pink');
@@ -149,9 +153,13 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
     newlyUnlocked: StickerBadge[];
   } | null>(null);
 
+  const boardConfig = BUBBLE_BOARDS[boardSize];
+  const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+
   // Mutable 60fps simulation refs
+  const boardSizeRef = useRef<BubbleBoardSize>(boardSize);
   const difficultyRef = useRef<BubbleDifficulty>('easy');
-  const gridRef = useRef<BubbleGrid>(createInitialBubbleGrid('easy', 1).grid);
+  const gridRef = useRef<BubbleGrid>(createInitialBubbleGrid('easy', 1, Math.random, boardSize).grid);
   const parityRef = useRef<number>(0);
   const missCountRef = useRef<number>(0);
   const shotRef = useRef<ActiveShot | null>(null);
@@ -167,15 +175,28 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
   const rewardRecordedRef = useRef<boolean>(false);
 
   const initLevel = useCallback(
-    (lvl: number, nextDiff: BubbleDifficulty, keepScore = false) => {
+    (
+      lvl: number,
+      nextDiff: BubbleDifficulty,
+      nextBoardSize: BubbleBoardSize,
+      keepScore = false
+    ) => {
+      boardSizeRef.current = nextBoardSize;
+      setBoardSize(nextBoardSize);
       difficultyRef.current = nextDiff;
       setDifficulty(nextDiff);
 
-      const { grid: newGrid, parityOffset } = createInitialBubbleGrid(nextDiff, lvl);
+      const { grid: newGrid, parityOffset } = createInitialBubbleGrid(
+        nextDiff,
+        lvl,
+        Math.random,
+        nextBoardSize
+      );
       gridRef.current = newGrid;
       parityRef.current = parityOffset;
       missCountRef.current = 0;
       setMissCount(0);
+      setRemainingBubbles(countRemainingBubbles(newGrid, parityOffset));
 
       shotRef.current = null;
       particlesRef.current = [];
@@ -203,9 +224,32 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
     []
   );
 
+  // Initialize first round on mount using auto-detected board size
   useEffect(() => {
-    initLevel(1, 'easy', false);
+    initLevel(1, 'easy', boardSizeRef.current, false);
   }, [initLevel]);
+
+  // Fit canvas cleanly into available viewport area without clipping or distortion
+  useEffect(() => {
+    const el = arenaRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      const availW = Math.max(220, rect.width - 16);
+      const availH = Math.max(260, rect.height - 16);
+      const scale = Math.min(availW / boardConfig.canvasWidth, availH / boardConfig.canvasHeight);
+      setCanvasDisplaySize({
+        width: Math.floor(boardConfig.canvasWidth * scale),
+        height: Math.floor(boardConfig.canvasHeight * scale),
+      });
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [boardConfig.canvasWidth, boardConfig.canvasHeight]);
 
   const swapBubbles = () => {
     if (shotRef.current || statusRef.current !== 'playing') return;
@@ -231,8 +275,9 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
       if (!rewardRecordedRef.current) {
         rewardRecordedRef.current = true;
         const diffBonus = difficultyRef.current === 'hard' ? 1 : 0;
+        const wideBonus = boardSizeRef.current === 'wide' && result === 'won' ? 1 : 0;
         const earnedStars =
-          result === 'won' ? 3 + diffBonus : scoreRef.current >= 200 ? 2 : 1;
+          result === 'won' ? 3 + diffBonus + wideBonus : scoreRef.current >= 200 ? 2 : 1;
         const reward = onFinishReward({
           earnedStars,
           won: result === 'won',
@@ -247,12 +292,21 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
 
   const settleShot = useCallback(
     (shot: ActiveShot) => {
+      const board = BUBBLE_BOARDS[boardSizeRef.current];
       const grid = gridRef.current;
       const parity = parityRef.current;
       const diff = difficultyRef.current;
       const diffCfg = BUBBLE_DIFFICULTIES[diff];
 
-      const cell = findNearestEmptyCell(grid, shot.x, shot.y, RADIUS, PAD_X, PAD_Y, parity);
+      const cell = findNearestEmptyCell(
+        grid,
+        shot.x,
+        shot.y,
+        board.radius,
+        board.padX,
+        board.padY,
+        parity
+      );
       grid[cell.row][cell.col] = shot.color;
       shotRef.current = null;
 
@@ -264,12 +318,12 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
 
         for (const p of popped) {
           const color = grid[p.row][p.col] ?? 'pink';
-          const center = getBubbleCenter(p.row, p.col, RADIUS, PAD_X, PAD_Y, parity);
+          const center = getBubbleCenter(p.row, p.col, board.radius, board.padX, board.padY, parity);
           particlesRef.current.push({
             x: center.x,
             y: center.y,
             color: BUBBLE_PALETTE[color].main,
-            radius: RADIUS * 0.6,
+            radius: board.radius * 0.6,
             alpha: 1,
           });
           grid[p.row][p.col] = null;
@@ -278,7 +332,14 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
         const popPoints = popped.length * 15;
         scoreRef.current += popPoints;
 
-        const landedCenter = getBubbleCenter(cell.row, cell.col, RADIUS, PAD_X, PAD_Y, parity);
+        const landedCenter = getBubbleCenter(
+          cell.row,
+          cell.col,
+          board.radius,
+          board.padX,
+          board.padY,
+          parity
+        );
         scoreTextsRef.current.push({
           x: landedCenter.x,
           y: landedCenter.y,
@@ -293,13 +354,20 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
           scoreRef.current += dropBonus;
           for (const f of floating) {
             const color = grid[f.row][f.col]!;
-            const center = getBubbleCenter(f.row, f.col, RADIUS, PAD_X, PAD_Y, parity);
+            const center = getBubbleCenter(
+              f.row,
+              f.col,
+              board.radius,
+              board.padX,
+              board.padY,
+              parity
+            );
             fallingRef.current.push({ x: center.x, y: center.y, vy: 1.5, color });
             grid[f.row][f.col] = null;
           }
           scoreTextsRef.current.push({
-            x: CANVAS_W / 2,
-            y: CANVAS_H * 0.42,
+            x: board.canvasWidth / 2,
+            y: board.canvasHeight * 0.42,
             text: `掉落奖励 +${dropBonus}!`,
             alpha: 1,
           });
@@ -316,7 +384,7 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
             gridRef.current = pushed.grid;
             parityRef.current = pushed.parityOffset;
             scoreTextsRef.current.push({
-              x: CANVAS_W / 2,
+              x: board.canvasWidth / 2,
               y: 120,
               text: '⬇️ 泡泡下压一行！',
               alpha: 1,
@@ -324,6 +392,7 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
             });
             if (pushed.overflowed) {
               setMissCount(0);
+              setRemainingBubbles(countRemainingBubbles(pushed.grid, pushed.parityOffset));
               finishRound('lost');
               return;
             }
@@ -334,14 +403,16 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
 
       const activeGrid = gridRef.current;
       const activeParity = parityRef.current;
+      const leftCount = countRemainingBubbles(activeGrid, activeParity);
+      setRemainingBubbles(leftCount);
 
-      if (countRemainingBubbles(activeGrid, activeParity) === 0) {
+      if (leftCount === 0) {
         finishRound('won');
         return;
       }
 
-      const dangerRow = BUBBLE_MAX_ROWS - 1;
-      for (let c = 0; c < getColsForRow(dangerRow, activeParity); c += 1) {
+      const dangerRow = activeGrid.length - 1;
+      for (let c = 0; c < activeGrid[dangerRow].length; c += 1) {
         if (activeGrid[dangerRow][c] !== null) {
           finishRound('lost');
           return;
@@ -368,32 +439,44 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
         return;
       }
 
+      const board = BUBBLE_BOARDS[boardSizeRef.current];
       const grid = gridRef.current;
       const parity = parityRef.current;
 
-      // 1. Update active shot physics (2 substeps matching simulateAimTrajectory)
+      // Sync high-DPI transform so bubbles render crisp on large desktop screens
+      const scaleX = canvas.width / board.canvasWidth;
+      const scaleY = canvas.height / board.canvasHeight;
+      ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+
+      // 1. Update active shot physics (substeps match simulateAimTrajectory 1:1)
       const shot = shotRef.current;
       if (shot && statusRef.current === 'playing') {
-        const substeps = 2;
-        for (let s = 0; s < substeps; s += 1) {
-          shot.x += shot.vx / substeps;
-          shot.y += shot.vy / substeps;
+        for (let s = 0; s < BUBBLE_SHOT_SUBSTEPS; s += 1) {
+          shot.x += shot.vx / BUBBLE_SHOT_SUBSTEPS;
+          shot.y += shot.vy / BUBBLE_SHOT_SUBSTEPS;
 
-          if (shot.x <= PAD_X + RADIUS) {
-            shot.x = PAD_X + RADIUS;
+          if (shot.x <= board.padX + board.radius) {
+            shot.x = board.padX + board.radius;
             shot.vx = Math.abs(shot.vx);
-          } else if (shot.x >= CANVAS_W - PAD_X - RADIUS) {
-            shot.x = CANVAS_W - PAD_X - RADIUS;
+          } else if (shot.x >= board.canvasWidth - board.padX - board.radius) {
+            shot.x = board.canvasWidth - board.padX - board.radius;
             shot.vx = -Math.abs(shot.vx);
           }
 
-          let collided = shot.y <= PAD_Y + RADIUS;
+          let collided = shot.y <= board.padY + board.radius;
           if (!collided) {
-            const hitDistSq = (RADIUS * 1.88) ** 2;
-            outer: for (let r = 0; r < BUBBLE_MAX_ROWS; r += 1) {
-              for (let c = 0; c < getColsForRow(r, parity); c += 1) {
+            const hitDistSq = (board.radius * 1.88) ** 2;
+            outer: for (let r = 0; r < grid.length; r += 1) {
+              for (let c = 0; c < grid[r].length; c += 1) {
                 if (grid[r][c] === null) continue;
-                const center = getBubbleCenter(r, c, RADIUS, PAD_X, PAD_Y, parity);
+                const center = getBubbleCenter(
+                  r,
+                  c,
+                  board.radius,
+                  board.padX,
+                  board.padY,
+                  parity
+                );
                 const dx = shot.x - center.x;
                 const dy = shot.y - center.y;
                 if (dx * dx + dy * dy <= hitDistSq) {
@@ -412,12 +495,12 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
       }
 
       // 2. Render background
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, board.canvasHeight);
       bgGrad.addColorStop(0, '#0f2f46');
       bgGrad.addColorStop(0.6, '#134e5e');
       bgGrad.addColorStop(1, '#0c273a');
       ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, board.canvasWidth, board.canvasHeight);
 
       // Danger dashed line
       ctx.save();
@@ -425,20 +508,27 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
       ctx.setLineDash([7, 6]);
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(10, DANGER_Y);
-      ctx.lineTo(CANVAS_W - 10, DANGER_Y);
+      ctx.moveTo(10, board.dangerY);
+      ctx.lineTo(board.canvasWidth - 10, board.dangerY);
       ctx.stroke();
       ctx.restore();
 
       // 3. Draw grid bubbles
       const activeGrid = gridRef.current;
       const activeParity = parityRef.current;
-      for (let r = 0; r < BUBBLE_MAX_ROWS; r += 1) {
-        for (let c = 0; c < getColsForRow(r, activeParity); c += 1) {
+      for (let r = 0; r < activeGrid.length; r += 1) {
+        for (let c = 0; c < activeGrid[r].length; c += 1) {
           const val = activeGrid[r][c];
           if (!val) continue;
-          const center = getBubbleCenter(r, c, RADIUS, PAD_X, PAD_Y, activeParity);
-          drawGlossyBubble(ctx, center.x, center.y, RADIUS, val);
+          const center = getBubbleCenter(
+            r,
+            c,
+            board.radius,
+            board.padX,
+            board.padY,
+            activeParity
+          );
+          drawGlossyBubble(ctx, center.x, center.y, board.radius, val);
         }
       }
 
@@ -447,14 +537,14 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
         const preview = simulateAimTrajectory({
           grid: activeGrid,
           parityOffset: activeParity,
-          startX: SHOOTER_X,
-          startY: SHOOTER_Y,
+          startX: board.shooterX,
+          startY: board.shooterY,
           angle: aimAngleRef.current,
           bubbleColor: currentColorRef.current,
-          radius: RADIUS,
-          paddingX: PAD_X,
-          paddingY: PAD_Y,
-          canvasWidth: CANVAS_W,
+          radius: board.radius,
+          paddingX: board.padX,
+          paddingY: board.padY,
+          canvasWidth: board.canvasWidth,
         });
 
         // Dotted trajectory line with bounce
@@ -475,12 +565,11 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
         const { x: lx, y: ly } = preview.landingCenter;
         const pulse = 0.5 + 0.5 * Math.sin(now / 170);
 
-        // Translucent preview bubble in current bubble color
         drawGlossyBubble(
           ctx,
           lx,
           ly,
-          RADIUS * (0.92 + pulse * 0.06),
+          board.radius * (0.92 + pulse * 0.06),
           currentColorRef.current,
           aimingRef.current ? 0.56 : 0.36
         );
@@ -490,7 +579,7 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
         ctx.translate(lx, ly);
         ctx.rotate(now / 700);
         ctx.beginPath();
-        ctx.arc(0, 0, RADIUS + 2, 0, Math.PI * 2);
+        ctx.arc(0, 0, board.radius + 2, 0, Math.PI * 2);
         ctx.setLineDash([5, 4]);
         ctx.lineWidth = preview.willPop ? 2.8 : 2;
         ctx.strokeStyle = preview.willPop
@@ -507,8 +596,8 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
           const badgeText = `消${preview.predictedPopCount}✨`;
           ctx.font = '900 11px sans-serif';
           const tw = ctx.measureText(badgeText).width + 10;
-          const bx = Math.max(tw / 2 + 4, Math.min(CANVAS_W - tw / 2 - 4, lx));
-          const by = ly > 36 ? ly - RADIUS - 11 : ly + RADIUS + 12;
+          const bx = Math.max(tw / 2 + 4, Math.min(board.canvasWidth - tw / 2 - 4, lx));
+          const by = ly > 36 ? ly - board.radius - 11 : ly + board.radius + 12;
 
           ctx.fillStyle = '#fef08a';
           ctx.strokeStyle = '#0f172a';
@@ -529,7 +618,7 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
       // 5. Draw launcher base + current bubble
       ctx.save();
       ctx.beginPath();
-      ctx.arc(SHOOTER_X, SHOOTER_Y, RADIUS + 8, 0, Math.PI * 2);
+      ctx.arc(board.shooterX, board.shooterY, board.radius + 8, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,255,255,0.14)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(254, 240, 138, 0.55)';
@@ -538,9 +627,21 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
       ctx.restore();
 
       if (shotRef.current) {
-        drawGlossyBubble(ctx, shotRef.current.x, shotRef.current.y, RADIUS, shotRef.current.color);
+        drawGlossyBubble(
+          ctx,
+          shotRef.current.x,
+          shotRef.current.y,
+          board.radius,
+          shotRef.current.color
+        );
       } else if (statusRef.current === 'playing') {
-        drawGlossyBubble(ctx, SHOOTER_X, SHOOTER_Y, RADIUS, currentColorRef.current);
+        drawGlossyBubble(
+          ctx,
+          board.shooterX,
+          board.shooterY,
+          board.radius,
+          currentColorRef.current
+        );
       }
 
       // 6. Animate popping rings
@@ -559,9 +660,9 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
       }
 
       // 7. Animate falling floating bubbles
-      fallingRef.current = fallingRef.current.filter((f) => f.y < CANVAS_H + 30);
+      fallingRef.current = fallingRef.current.filter((f) => f.y < board.canvasHeight + 30);
       for (const f of fallingRef.current) {
-        drawGlossyBubble(ctx, f.x, f.y, RADIUS * 0.92, f.color, 0.9);
+        drawGlossyBubble(ctx, f.x, f.y, board.radius * 0.92, f.color, 0.9);
         f.y += f.vy;
         f.vy += 0.45;
       }
@@ -593,26 +694,27 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
   const updateAimFromPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const board = BUBBLE_BOARDS[boardSizeRef.current];
     const rect = canvas.getBoundingClientRect();
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
+    const scaleX = board.canvasWidth / rect.width;
+    const scaleY = board.canvasHeight / rect.height;
     const x = (clientX - rect.left) * scaleX;
     const y = (clientY - rect.top) * scaleY;
 
-    const angle = Math.atan2(y - SHOOTER_Y, x - SHOOTER_X);
-    const clamped = Math.max(-Math.PI + 0.2, Math.min(-0.2, angle));
+    const angle = Math.atan2(y - board.shooterY, x - board.shooterX);
+    const clamped = Math.max(-Math.PI + 0.16, Math.min(-0.16, angle));
     aimAngleRef.current = clamped;
   };
 
   const fireBubble = () => {
     if (shotRef.current || statusRef.current !== 'playing') return;
+    const board = BUBBLE_BOARDS[boardSizeRef.current];
     soundEngine.playShoot();
-    const speed = 13.5;
     shotRef.current = {
-      x: SHOOTER_X,
-      y: SHOOTER_Y,
-      vx: Math.cos(aimAngleRef.current) * speed,
-      vy: Math.sin(aimAngleRef.current) * speed,
+      x: board.shooterX,
+      y: board.shooterY,
+      vx: Math.cos(aimAngleRef.current) * BUBBLE_SHOT_SPEED,
+      vy: Math.sin(aimAngleRef.current) * BUBBLE_SHOT_SPEED,
       color: currentColorRef.current,
     };
   };
@@ -623,9 +725,9 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
 
   return (
     <div className="h-[100dvh] w-full bg-gradient-to-br from-[#0c273a] via-[#134e5e] to-[#0b2333] text-white flex flex-col overflow-hidden">
-      {/* Compact Header with 3-Tier Difficulty Switcher */}
-      <header className="shrink-0 h-12 px-2.5 sm:px-4 bg-black/30 border-b border-white/15 flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5">
+      {/* Compact Header with Difficulty + Adaptive Board Size Switcher */}
+      <header className="shrink-0 min-h-12 py-1 px-2.5 sm:px-4 bg-black/30 border-b border-white/15 flex items-center justify-between gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={() => {
@@ -649,7 +751,7 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
                   type="button"
                   onClick={() => {
                     soundEngine.playClick();
-                    initLevel(1, d, false);
+                    initLevel(1, d, boardSize, false);
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
                     active ? 'bg-amber-300 text-slate-950 shadow-xs' : 'text-white/75 hover:text-white'
@@ -660,17 +762,46 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
               );
             })}
           </div>
+
+          {/* Board Density Selector: Compact (Mobile 9x13) vs Wide (PC 14x15) */}
+          <div
+            className="flex items-center gap-0.5 bg-black/35 p-0.5 rounded-xl border border-cyan-300/25"
+            title="切换棋盘规模（紧凑 9×13 / 宽屏 14×15）"
+          >
+            {BOARD_SIZE_LIST.map((size) => {
+              const cfg = BUBBLE_BOARDS[size];
+              const active = boardSize === size;
+              return (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => {
+                    if (size === boardSize) return;
+                    soundEngine.playClick();
+                    initLevel(1, difficulty, size, false);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                    active ? 'bg-cyan-300 text-slate-950 shadow-xs' : 'text-white/75 hover:text-white'
+                  }`}
+                >
+                  {cfg.emoji}
+                  <span className="hidden sm:inline"> {cfg.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="px-2 py-1 rounded-xl bg-black/35 border border-cyan-300/30 text-[11px] sm:text-xs font-black text-amber-200">
             L{level} · {score}分
+            <span className="hidden md:inline text-cyan-200"> · 🫧{remainingBubbles}</span>
           </span>
           <button
             type="button"
             onClick={() => {
               soundEngine.playClick();
-              initLevel(1, difficulty, false);
+              initLevel(1, difficulty, boardSize, false);
             }}
             className="btn-3d w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
             aria-label="重新开始"
@@ -688,13 +819,27 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
         </div>
       </header>
 
-      {/* Canvas Arena */}
-      <main className="flex-1 min-h-0 flex flex-col items-center justify-center p-2 sm:p-3 gap-2 overflow-hidden">
-        <div className="relative h-full max-h-[580px] aspect-[2/3] rounded-3xl overflow-hidden border-2 border-cyan-200/45 shadow-2xl">
+      {/* Responsive Canvas Arena */}
+      <main
+        ref={arenaRef}
+        className="flex-1 min-h-0 w-full flex items-center justify-center p-2 overflow-hidden"
+      >
+        <div
+          className="relative rounded-3xl overflow-hidden border-2 border-cyan-200/45 shadow-2xl"
+          style={
+            canvasDisplaySize
+              ? { width: canvasDisplaySize.width, height: canvasDisplaySize.height }
+              : {
+                  height: '100%',
+                  maxWidth: '100%',
+                  aspectRatio: `${boardConfig.canvasWidth} / ${boardConfig.canvasHeight}`,
+                }
+          }
+        >
           <canvas
             ref={canvasRef}
-            width={CANVAS_W}
-            height={CANVAS_H}
+            width={Math.round(boardConfig.canvasWidth * dpr)}
+            height={Math.round(boardConfig.canvasHeight * dpr)}
             onPointerDown={(e) => {
               aimingRef.current = true;
               updateAimFromPointer(e.clientX, e.clientY);
@@ -713,7 +858,11 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
       </main>
 
       {/* Bottom Compact Shooter Control Strip + Ceiling Drop Countdown */}
-      <footer className="shrink-0 px-3 pb-3 pt-1 max-w-sm w-full mx-auto flex items-center justify-between gap-2">
+      <footer
+        className={`shrink-0 px-3 pb-3 pt-1 w-full mx-auto flex items-center justify-between gap-2 ${
+          boardSize === 'wide' ? 'max-w-2xl' : 'max-w-sm'
+        }`}
+      >
         <div className="min-w-0">
           {remainingBeforeDrop !== null && diffCfg.shotsBeforeDrop !== null ? (
             <div className="flex items-center gap-1.5">
@@ -732,10 +881,13 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
                   />
                 ))}
               </div>
+              <span className="text-[11px] font-bold text-cyan-200/80 ml-1">
+                · 剩 {remainingBubbles} 球
+              </span>
             </div>
           ) : (
-            <div className="text-xs font-bold text-cyan-100/85">
-              🐣 轻松模式 · 停球落点实时预览
+            <div className="text-xs font-bold text-cyan-100/85 truncate">
+              {boardConfig.emoji} {boardConfig.evenCols}×{boardConfig.maxRows} 棋盘 · 剩 {remainingBubbles} 球
             </div>
           )}
         </div>
@@ -767,7 +919,7 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
                 {status === 'won' ? `第 ${level} 关清空啦！🎉` : '泡泡到底线啦！'}
               </h2>
               <p className="text-sm text-white/95 mt-1">
-                {diffCfg.emoji} {diffCfg.label}难度 · 得分 {score}
+                {boardConfig.emoji} {boardConfig.label} · {diffCfg.emoji} {diffCfg.label}难度 · 得分 {score}
               </p>
             </div>
             <div className="p-5 space-y-4">
@@ -789,7 +941,7 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
                     type="button"
                     onClick={() => {
                       soundEngine.playClick();
-                      initLevel(level + 1, difficulty, true);
+                      initLevel(level + 1, difficulty, boardSize, true);
                     }}
                     className="btn-3d py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-white font-black border-b-4 border-emerald-700 cursor-pointer"
                   >
@@ -800,7 +952,7 @@ export const BubbleGame: React.FC<BubbleGameProps> = ({
                     type="button"
                     onClick={() => {
                       soundEngine.playClick();
-                      initLevel(level, difficulty, false);
+                      initLevel(level, difficulty, boardSize, false);
                     }}
                     className="btn-3d py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-white font-black border-b-4 border-emerald-700 cursor-pointer"
                   >
